@@ -1,7 +1,9 @@
 [submodule "src/chemistry/photolysis"]
 	path = src/chemistry/photolysis
 	url = git@github.com:coupewx/photolysis.git
+	branch=phytoplankton4p2z_01
 
 [submodule "src/physics/carma/base"]
 	path = src/physics/carma/base
 	url = git@github.com:coupewx/carma3_49_rel.git
+	branch=carma3_49_rel_impact01
