@@ -172,6 +172,7 @@ def buildnml(case, caseroot, compname):
         cmd = os.path.join(srcroot,  "bld", "build-namelist")
         cmd += " " + " ".join(buildnl_opts)
 
+        os.environ["CAM_SOURCE_ROOT"] = srcroot
         rc, out, err = run_cmd(cmd, from_dir=camconf)
         expect(rc==0,"Command %s failed rc=%d\nout=%s\nerr=%s"%(cmd,rc,out,err))
 

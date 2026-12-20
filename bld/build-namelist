@@ -1504,6 +1504,7 @@ elsif ($carma eq 'meteor_impact_all') {
   add_default($nl, 'carma_emis_stoptime',  'val'=>'43200');
   add_default($nl, 'carma_fractal_soot',   'val'=>'.false.');
   add_default($nl, 'irad_always',          'val'=>'-48');
+  add_default($nl, 'radxfr_input_data_root');
 }
 elsif ($carma eq 'meteor_smoke') {
   add_default($nl, 'carma_do_coag',     'val'=>'.true.');
@@ -4093,6 +4094,11 @@ sub add_default {
     # query the definition to find out if the variable is an input pathname
     my $is_input_pathname = $definition->is_input_pathname($var);
 
+    if ($val =~ /\@CAM_ROOT\@/) {
+        my $cam_root = $ENV{'CAM_SOURCE_ROOT'}
+            or die "CAM_SOURCE_ROOT is not set\n";
+        $val =~ s/\@CAM_ROOT\@/$cam_root/g;
+    }
     # The default values for input pathnames are relative.  If the namelist
     # variable is defined to be an absolute pathname, then prepend
     # the CCSM inputdata root directory.
