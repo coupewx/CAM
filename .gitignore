@@ -3,10 +3,11 @@ chem_proc
 cime
 components
 manage_externals.log
-src/physics/carma/base
+#src/physics/carma/base
 src/physics/clubb
 src/physics/cosp2/src
 src/physics/silhs
+#src/chemistry/photolysis
 
 
 # Ignore compiled python
