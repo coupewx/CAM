@@ -104,6 +104,9 @@ type dyn_import_t
      real(r8), dimension(:,:,:),   pointer :: pkz    ! Pressure to the kappa offset
      real(r8), dimension(:,:,:),   pointer :: delp   ! Delta pressure
      real(r8), dimension(:,:,:,:), pointer :: tracer ! Tracers
+     real(r8), dimension(:,:,:),   pointer :: du3sdt ! U-winds (staggered) tendency
+     real(r8), dimension(:,:,:),   pointer :: dv3sdt ! V-winds (staggered) tendency
+     real(r8), dimension(:,:,:),   pointer :: dptdt  ! Temperature tendency
 end type dyn_import_t
 
 type dyn_export_t
@@ -194,12 +197,15 @@ subroutine dyn_readnl(nlfilename)
    logical :: fv_am_fix_lbl   =.false. ! apply global AM fixer level by level
    logical :: fv_am_diag      =.false. ! turns on an AM diagnostic calculation written to log file
 
+   logical :: fv_substep_uv  = .false. ! apply uv tendencies over substeps
+   logical :: fv_substep_t  = .false.  ! apply t tendencies over substeps
+
    namelist /dyn_fv_inparm/ fv_nsplit, fv_nspltrac, fv_nspltvrm, fv_iord, fv_jord, &
                             fv_kord, fv_conserve, fv_filtcw, fv_fft_flt,           &
                             fv_div24del2flag, fv_del2coef, fv_high_order_top,      &
                             fv_am_correction, fv_am_geom_crrct, &
                             fv_am_fixer, fv_am_fix_lbl, fv_am_diag, fv_high_altitude, &
-                            fv_print_dpcoup_warn
+                            fv_print_dpcoup_warn, fv_substep_uv, fv_substep_t
 
    type(t_fvdycore_state), pointer :: dyn_state
 
@@ -288,6 +294,12 @@ subroutine dyn_readnl(nlfilename)
    call mpi_bcast(fv_print_dpcoup_warn, len(fv_print_dpcoup_warn), mpi_character, mstrid, mpicom, ierr)
    if (ierr /= 0) call endrun(sub//": FATAL: mpi_bcast: fv_print_dpcoup_warn")
 
+   call mpi_bcast(fv_substep_uv, 1, mpi_logical, mstrid, mpicom, ierr)
+   if (ierr /= 0) call endrun(sub//": FATAL: mpi_bcast: fv_substep_uv")
+
+   call mpi_bcast(fv_substep_t, 1, mpi_logical, mstrid, mpicom, ierr)
+   if (ierr /= 0) call endrun(sub//": FATAL: mpi_bcast: fv_substep_t")
+
    ! Store namelist settings in fv state object
    dyn_state => get_dyn_state()
 
@@ -344,6 +356,8 @@ subroutine dyn_readnl(nlfilename)
    dyn_state%am_fixer      = fv_am_fixer
    dyn_state%am_fix_lbl    = fv_am_fix_lbl
    dyn_state%am_diag       = fv_am_diag
+   dyn_state%substep_uv    = fv_substep_uv
+   dyn_state%substep_t     = fv_substep_t
 
 
    ! There is a mod for the AM correction in the vertical diffusion code.  Make use
@@ -369,6 +383,8 @@ subroutine dyn_readnl(nlfilename)
       write(iulog,*)'  Apply AM fixer (fv_am_fixer)                        = ', fv_am_fixer
       write(iulog,*)'  Level by level AM fixer (fv_am_fix_lbl)             = ', fv_am_fix_lbl
       write(iulog,*)'  Enable AM diagnostics (fv_am_diag)                  = ', fv_am_diag
+      write(iulog,*)'  Substep U and V (fv_substep_uv)                     = ', fv_substep_uv
+      write(iulog,*)'  Substep T (fv_substep_t)                            = ', fv_substep_t
       write(iulog,*)'  '
    end if
 
@@ -528,8 +544,11 @@ subroutine dyn_init(dyn_in, dyn_out)
             dyn_in%ps(    ifirstxy:ilastxy,jfirstxy:jlastxy),          &
             dyn_in%u3s(   ifirstxy:ilastxy,jfirstxy:jlastxy,km),       &
             dyn_in%v3s(   ifirstxy:ilastxy,jfirstxy:jlastxy,km),       &
+            dyn_in%du3sdt(ifirstxy:ilastxy,jfirstxy:jlastxy,km),       &
+            dyn_in%dv3sdt(ifirstxy:ilastxy,jfirstxy:jlastxy,km),       &
             dyn_in%pe(    ifirstxy:ilastxy,km+1,jfirstxy:jlastxy),     &
             dyn_in%pt(    ifirstxy:ilastxy,jfirstxy:jlastxy,km),       &
+            dyn_in%dptdt( ifirstxy:ilastxy,jfirstxy:jlastxy,km),       &
             dyn_in%t3(    ifirstxy:ilastxy,jfirstxy:jlastxy,km),       &
             dyn_in%pk(    ifirstxy:ilastxy,jfirstxy:jlastxy,km+1),     &
             dyn_in%pkz(   ifirstxy:ilastxy,jfirstxy:jlastxy,km),       &
@@ -546,8 +565,14 @@ subroutine dyn_init(dyn_in, dyn_out)
    dyn_in%ps     = inf
    dyn_in%u3s    = inf
    dyn_in%v3s    = inf
+!   dyn_in%du3sdt = inf
+!   dyn_in%dv3sdt = inf
+   dyn_in%du3sdt = 0._r8
+   dyn_in%dv3sdt = 0._r8
    dyn_in%pe     = inf
    dyn_in%pt     = inf
+!   dyn_in%dptdt = inf
+   dyn_in%dptdt = 0._r8
    dyn_in%t3     = inf
    dyn_in%pk     = inf
    dyn_in%pkz    = inf
@@ -844,10 +869,13 @@ subroutine dyn_run(ptop, ndt, te0, dyn_state, dyn_in, dyn_out, rc)
    real(r8), pointer :: psxy(:,:)     ! Surface pressure (pa)
    real(r8), pointer :: t3xy(:,:,:)   ! temperature (K)
    real(r8), pointer :: ptxy(:,:,:)   ! scaled (virtual) potential temperature
+   real(r8), pointer :: dptdtxy(:,:,:) ! scaled (virtual) potential temperature tendency
    real(r8), pointer :: delpxy(:,:,:) ! Pressure thickness
    real(r8), pointer :: tracer(:,:,:,:) ! Tracers
    real(r8), pointer :: uxy(:,:,:)    ! u wind velocities, staggered grid
    real(r8), pointer :: vxy(:,:,:)    ! v wind velocities, staggered grid
+   real(r8), pointer :: dudtxy(:,:,:) ! u wind tendencies, staggered grid
+   real(r8), pointer :: dvdtxy(:,:,:) ! v wind tendencies, staggered grid
 
    !--------------------------------------------------------------------------------------
    ! The arrays pexy, pkxy, pkzxy must be pre-computed as input to benergy().
@@ -894,9 +922,18 @@ subroutine dyn_run(ptop, ndt, te0, dyn_state, dyn_in, dyn_out, rc)
    real(r8) :: v(dyn_state%grid%im,   &
                  dyn_state%grid%jfirst-dyn_state%grid%ng_s:dyn_state%grid%jlast+dyn_state%grid%ng_d,&
                  dyn_state%grid%kfirst:dyn_state%grid%klast)
+   real(r8) :: dudt(dyn_state%grid%im,   &
+                 dyn_state%grid%jfirst-dyn_state%grid%ng_d:dyn_state%grid%jlast+dyn_state%grid%ng_s,&
+                 dyn_state%grid%kfirst:dyn_state%grid%klast)
+   real(r8) :: dvdt(dyn_state%grid%im,   &
+                 dyn_state%grid%jfirst-dyn_state%grid%ng_s:dyn_state%grid%jlast+dyn_state%grid%ng_d,&
+                 dyn_state%grid%kfirst:dyn_state%grid%klast)
    real(r8) :: pt(dyn_state%grid%im,  &
                   dyn_state%grid%jfirst-dyn_state%grid%ng_d:dyn_state%grid%jlast+dyn_state%grid%ng_d,&
                   dyn_state%grid%kfirst:dyn_state%grid%klast)
+   real(r8) :: dptdt(dyn_state%grid%im,  &
+                  dyn_state%grid%jfirst-dyn_state%grid%ng_d:dyn_state%grid%jlast+dyn_state%grid%ng_d,&
+                  dyn_state%grid%kfirst:dyn_state%grid%klast) 
 
    real(r8) :: pi
    real(r8) :: om       ! angular velocity of earth's rotation
@@ -1099,8 +1136,11 @@ subroutine dyn_run(ptop, ndt, te0, dyn_state, dyn_in, dyn_out, rc)
    psxy     => dyn_in%ps
    uxy      => dyn_in%u3s
    vxy      => dyn_in%v3s
+   dudtxy   => dyn_in%du3sdt
+   dvdtxy   => dyn_in%dv3sdt
    t3xy     => dyn_in%t3
    ptxy     => dyn_in%pt
+   dptdtxy  => dyn_in%dptdt
    delpxy   => dyn_in%delp
    tracer   => dyn_in%tracer
    pexy     => dyn_in%pe
@@ -1582,6 +1622,24 @@ subroutine dyn_run(ptop, ndt, te0, dyn_state, dyn_in, dyn_out, rc)
             call mp_recvirr( grid%commxy, grid%vxy_to_v%SendDesc,                        &
                              grid%vxy_to_v%RecvDesc, vxy, v,                             &
                              modc=grid%modc_dynrun )
+
+! These express the physics tendencies, so don't change during dynamics.
+           if ((dyn_state%substep_uv) .and. (iv .eq. 1)) then
+                            
+              call mp_sendirr( grid%commxy, grid%dudtxy_to_dudt%SendDesc,                &
+                               grid%dudtxy_to_dudt%RecvDesc, dudtxy, dudt,               &
+                               modc=grid%modc_dynrun )
+              call mp_recvirr( grid%commxy, grid%dudtxy_to_dudt%SendDesc,                &
+                               grid%dudtxy_to_dudt%RecvDesc, dudtxy, dudt,               &
+                               modc=grid%modc_dynrun )
+
+              call mp_sendirr( grid%commxy, grid%dvdtxy_to_dvdt%SendDesc,                &
+                               grid%dvdtxy_to_dvdt%RecvDesc, dvdtxy, dvdt,               &
+                               modc=grid%modc_dynrun )
+              call mp_recvirr( grid%commxy, grid%dvdtxy_to_dvdt%SendDesc,                &
+                               grid%dvdtxy_to_dvdt%RecvDesc, dvdtxy, dvdt,               &
+                               modc=grid%modc_dynrun )
+           end if
 #endif
 
             call mp_sendirr( grid%commxy, grid%pexy_to_pe%SendDesc,                      &
@@ -1625,6 +1683,16 @@ subroutine dyn_run(ptop, ndt, te0, dyn_state, dyn_in, dyn_out, rc)
                                 grid%ijk_xy_to_yz%RecvDesc, cap3v, cap3vc,                  &
                                 modc=grid%modc_dynrun )
             endif
+
+! These express the physics tendencies, so don't change during dynamics.
+           if ((dyn_state%substep_t) .and. (iv .eq. 1)) then
+              call mp_sendirr( grid%commxy, grid%dptdtxy_to_dptdt%SendDesc,              &
+                               grid%dptdtxy_to_dptdt%RecvDesc, dptdtxy, dptdt,           &
+                               modc=grid%modc_dynrun )
+              call mp_recvirr( grid%commxy, grid%dptdtxy_to_dptdt%SendDesc,              &
+                               grid%dptdtxy_to_dptdt%RecvDesc, dptdtxy, dptdt,           &
+                               modc=grid%modc_dynrun )
+            end if
 
             if (modc_tracers .eq. 0) then
                do mq = 1, ntotq
@@ -1697,9 +1765,18 @@ subroutine dyn_run(ptop, ndt, te0, dyn_state, dyn_in, dyn_out, rc)
 #else
                      u(i,j,k)    = uxy(i,j,k)
                      v(i,j,k)    = vxy(i,j,k)
+                     
+                    if ((dyn_state%substep_uv) .and. (iv .eq. 1)) then
+                       dudt(i,j,k) = dudtxy(i,j,k)
+                       dvdt(i,j,k) = dvdtxy(i,j,k)
+                    end if
 #endif
                      delp(i,j,k) = delpxy(i,j,k)
                      pt(i,j,k)   = ptxy(i,j,k)
+
+                    if ((dyn_state%substep_t) .and. (iv .eq. 1)) then
+                       dptdt(i,j,k) = dptdtxy(i,j,k)
+                    end if
                   end do
                end do
             end do
@@ -1759,6 +1836,34 @@ subroutine dyn_run(ptop, ndt, te0, dyn_state, dyn_in, dyn_out, rc)
       endif
 
       ! Begin tracer sub-cycle loop
+
+      ! If doing substeping of uv or pt, then on the first iteration, the state needs
+      ! to be reset to what it was prior to physics and then on each step an increment of
+      ! the tendency is added to the field.
+      !
+      ! Substepping u and v happens in the inner loop, so that you get the smallest increments
+      ! possible tp s[read out the physics tendency.
+      if (dyn_state%substep_uv) then
+        if (iv .eq. 1) then
+           u(1:im,jfirst:jlast,kfirst:klast) = u(1:im,jfirst:jlast,kfirst:klast) - dudt(1:im,jfirst:jlast,kfirst:klast) * ndt
+           v(1:im,jfirst:jlast,kfirst:klast) = v(1:im,jfirst:jlast,kfirst:klast) - dvdt(1:im,jfirst:jlast,kfirst:klast) * ndt
+        end if
+
+!        u(1:im,jfirst:jlast,kfirst:klast) = u(1:im,jfirst:jlast,kfirst:klast) + dudt(1:im,jfirst:jlast,kfirst:klast) * ndt / nv
+!        v(1:im,jfirst:jlast,kfirst:klast) = v(1:im,jfirst:jlast,kfirst:klast) + dvdt(1:im,jfirst:jlast,kfirst:klast) * ndt / nv
+      end if
+
+      ! Substepping pt is done after the remapping, so that the vertical grid is known. Only the tendency
+      ! on potential temperature due to changes in temperature are considered.
+      !
+      ! Substepping pt happens on the outer loop, which is after vertical remapping. 
+      if (dyn_state%substep_t) then
+        if (iv .eq. 1) then
+           pt(1:im,jfirst:jlast,kfirst:klast) = pt(1:im,jfirst:jlast,kfirst:klast) - dptdt(1:im,jfirst:jlast,kfirst:klast) * ndt
+        end if
+        pt(1:im,jfirst:jlast,kfirst:klast) = pt(1:im,jfirst:jlast,kfirst:klast) + dptdt(1:im,jfirst:jlast,kfirst:klast) * ndt / nv
+      end if
+
       do n = 1, n2
 
          if (ntotq > 0) then
@@ -1850,6 +1955,13 @@ subroutine dyn_run(ptop, ndt, te0, dyn_state, dyn_in, dyn_out, rc)
                do j = jfirstxy, jlastxy
                   pexy_om(ifirstxy:ilastxy,1:km+1,j) = pexy(ifirstxy:ilastxy,1:km+1,j)
                end do
+            end if
+
+            ! If substepping u and v, then update the u and v fields with an increment from the
+            ! physics tendency.
+            if (dyn_state%substep_uv) then
+               u(1:im,jfirst:jlast,kfirst:klast) = u(1:im,jfirst:jlast,kfirst:klast) + dudt(1:im,jfirst:jlast,kfirst:klast) * dt
+               v(1:im,jfirst:jlast,kfirst:klast) = v(1:im,jfirst:jlast,kfirst:klast) + dvdt(1:im,jfirst:jlast,kfirst:klast) * dt
             end if
 
             ! Call the Lagrangian dynamical core using small tme step
@@ -2790,8 +2902,11 @@ subroutine dyn_final(restart_file, dyn_state, dyn_in, dyn_out)
       if ( associated(dyn_in%ps) )   deallocate( dyn_in%ps )
       if ( associated(dyn_in%u3s) )  deallocate( dyn_in%u3s )
       if ( associated(dyn_in%v3s) )  deallocate( dyn_in%v3s )
+      if ( associated(dyn_in%du3sdt) )  deallocate( dyn_in%du3sdt )
+      if ( associated(dyn_in%dv3sdt) )  deallocate( dyn_in%dv3sdt )
       if ( associated(dyn_in%pe) )   deallocate( dyn_in%pe )
       if ( associated(dyn_in%pt) )   deallocate( dyn_in%pt )
+      if ( associated(dyn_in%dptdt) )   deallocate( dyn_in%dptdt )
       if ( associated(dyn_in%t3) )   deallocate( dyn_in%t3 )
       if ( associated(dyn_in%pk) )   deallocate( dyn_in%pk )
       if ( associated(dyn_in%pkz) )  deallocate( dyn_in%pkz )

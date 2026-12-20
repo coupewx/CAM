@@ -143,6 +143,9 @@ type T_FVDYCORE_GRID
    type (ghosttype)        :: ghostu_yz, ghostv_yz, ghostpt_yz,                   &
                               ghostpe_yz, ghostpkc_yz
    type (parpatterntype)   :: u_to_uxy, uxy_to_u, v_to_vxy, vxy_to_v,             &
+                              dudt_to_dudtxy, dudtxy_to_dudt,                     &
+                              dvdt_to_dvdtxy, dvdtxy_to_dvdt,                     &
+                              dptdt_to_dptdtxy, dptdtxy_to_dptdt,                 &
                               ikj_yz_to_xy, ikj_xy_to_yz,                         &
                               ijk_yz_to_xy, ijk_xy_to_yz,                         &
                               pe_to_pexy, pexy_to_pe,                             &
@@ -301,6 +304,8 @@ type t_fvdycore_state
    logical  :: am_fixer      ! apply global fixer to conserve AM
    logical  :: am_fix_lbl    ! apply global AM fixer level by level
    logical  :: am_diag       ! turns on an AM diagnostic calculations
+   logical  :: substep_uv    ! apply wind tendencies during substeps
+   logical  :: substep_t     ! apply temperature tendencies during substeps
 end type t_fvdycore_state
 
 !========================================================================================
@@ -565,10 +570,18 @@ subroutine spmd_vars_init(imxy, jmxy, jmyz, kmyz, grid)
                                grid%u_to_uxy, mod_method=grid%mod_method)
          call parpatterncreate(commxy, grid%strip3kxyz,grid%ghostu_yz, &
                                grid%uxy_to_u, mod_method=grid%mod_method)
+         call parpatterncreate(commxy, grid%ghostu_yz, grid%strip3kxyz, &
+                               grid%dudt_to_dudtxy, mod_method=grid%mod_method)
+         call parpatterncreate(commxy, grid%strip3kxyz,grid%ghostu_yz, &
+                               grid%dudtxy_to_dudt, mod_method=grid%mod_method)
          call parpatterncreate(commxy, grid%ghostv_yz, grid%strip3kxyz, &
                                grid%v_to_vxy, mod_method=grid%mod_method)
          call parpatterncreate(commxy, grid%strip3kxyz, grid%ghostv_yz, &
                                grid%vxy_to_v, mod_method=grid%mod_method)
+         call parpatterncreate(commxy, grid%ghostv_yz, grid%strip3kxyz, &
+                               grid%dvdt_to_dvdtxy, mod_method=grid%mod_method)
+         call parpatterncreate(commxy, grid%strip3kxyz, grid%ghostv_yz, &
+                               grid%dvdtxy_to_dvdt, mod_method=grid%mod_method)
          call parpatterncreate(commxy, grid%strip3dxyz, grid%strip3kxyz,&
                                grid%ijk_yz_to_xy, mod_method=grid%mod_method)
          call parpatterncreate(commxy, grid%strip3kxyz, grid%strip3dxyz,&
@@ -588,6 +601,10 @@ subroutine spmd_vars_init(imxy, jmxy, jmyz, kmyz, grid)
                                grid%pt_to_ptxy, mod_method=grid%mod_method)
          call parpatterncreate(commxy, grid%strip3kxyz, grid%ghostpt_yz,  &
                                grid%ptxy_to_pt, mod_method=grid%mod_method)
+         call parpatterncreate(commxy, grid%ghostpt_yz, grid%strip3kxyz,  &
+                               grid%dptdt_to_dptdtxy, mod_method=grid%mod_method)
+         call parpatterncreate(commxy, grid%strip3kxyz, grid%ghostpt_yz,  &
+                               grid%dptdtxy_to_dptdt, mod_method=grid%mod_method)
          call parpatterncreate(commxy, grid%strip3dxyz, grid%strip3kxyz,  &
                                grid%r4_yz_to_xy, mod_method=grid%mod_method,  &
                                T = REAL4 )
@@ -1066,8 +1083,12 @@ subroutine spmd_vars_clean(grid)
 
       call parpatternfree(grid%commxy, grid%u_to_uxy)
       call parpatternfree(grid%commxy, grid%uxy_to_u)
+      call parpatternfree(grid%commxy, grid%dudt_to_dudtxy)
+      call parpatternfree(grid%commxy, grid%dudtxy_to_dudt)
       call parpatternfree(grid%commxy, grid%v_to_vxy)
       call parpatternfree(grid%commxy, grid%vxy_to_v)
+      call parpatternfree(grid%commxy, grid%dvdt_to_dvdtxy)
+      call parpatternfree(grid%commxy, grid%dvdtxy_to_dvdt)
       call parpatternfree(grid%commxy, grid%ijk_yz_to_xy)
       call parpatternfree(grid%commxy, grid%ijk_xy_to_yz)
       call parpatternfree(grid%commxy, grid%ikj_xy_to_yz)
@@ -1076,6 +1097,8 @@ subroutine spmd_vars_clean(grid)
       call parpatternfree(grid%commxy, grid%pexy_to_pe)
       call parpatternfree(grid%commxy, grid%pt_to_ptxy)
       call parpatternfree(grid%commxy, grid%ptxy_to_pt)
+      call parpatternfree(grid%commxy, grid%dptdt_to_dptdtxy)
+      call parpatternfree(grid%commxy, grid%dptdtxy_to_dptdt)
       call parpatternfree(grid%commxy, grid%r4_xy_to_yz)
       call parpatternfree(grid%commxy, grid%r4_yz_to_xy)
       call parpatternfree(grid%commxy, grid%pkxy_to_pkc)

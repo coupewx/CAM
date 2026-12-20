@@ -751,6 +751,9 @@ chnk_loop2 : &
     real(r8), pointer :: t3xy(:,:,:)                  !  Temperature
     real(r8), pointer :: ptxy(:,:,:)                  !  Virt. pot. temp.
     real(r8), pointer :: tracer(:,:,:,:)              !  Constituents
+    real(r8), pointer :: du3sdtxy(:,:,:)
+    real(r8), pointer :: dv3sdtxy(:,:,:)
+    real(r8), pointer :: dptdtxy(:,:,:)               !  Virt. pot. temp. tendency
 
     real(r8), pointer :: pexy(:,:,:)
     real(r8), pointer :: delpxy(:,:,:)
@@ -797,8 +800,11 @@ chnk_loop2 : &
     psxy    => dyn_in%ps
     u3sxy   => dyn_in%u3s
     v3sxy   => dyn_in%v3s
+    du3sdtxy  => dyn_in%du3sdt
+    dv3sdtxy  => dyn_in%dv3sdt
     t3xy    => dyn_in%t3
     ptxy    => dyn_in%pt
+    dptdtxy => dyn_in%dptdt
     tracer  => dyn_in%tracer
 
     pexy    => dyn_in%pe
@@ -846,6 +852,7 @@ chnk_loop2 : &
                    dudtxy(lons(i),k,lats(i)) = phys_tend(lchnk)%dudt(i,k)
                    ptxy  (lons(i),lats(i),k) = phys_state(lchnk)%t(i,k)
                    delpxy(lons(i),lats(i),k) = phys_state(lchnk)%pdel(i,k)
+                   dptdtxy(lons(i),lats(i),k) = phys_tend(lchnk)%dtdt(i,k)
                 enddo
              enddo
 
@@ -862,7 +869,7 @@ chnk_loop2 : &
 
        else
 
-          tsize = 4 + pcnst
+          tsize = 5 + pcnst
 
           blksiz = (jlastxy-jfirstxy+1)*(ilastxy-ifirstxy+1)
           allocate(bpter(blksiz,0:km))
@@ -876,7 +883,7 @@ chnk_loop2 : &
              call chunk_to_block_send_pters(lchnk,pcols,km+1,tsize,cpter)
 
              do i=1,ncol
-                cbuffer(cpter(i,0):cpter(i,0)+3+pcnst) = 0.0_r8
+                cbuffer(cpter(i,0):cpter(i,0)+4+pcnst) = 0.0_r8
              end do
 
              do k=1,km
@@ -886,9 +893,10 @@ chnk_loop2 : &
                    cbuffer(cpter(i,k)+1) = phys_tend(lchnk)%dudt(i,k)
                    cbuffer(cpter(i,k)+2) = phys_state(lchnk)%t(i,k)
                    cbuffer(cpter(i,k)+3) = phys_state(lchnk)%pdel(i,k)
+                   cbuffer(cpter(i,k)+4) = phys_tend(lchnk)%dtdt(i,k)
 
                    do m=1,pcnst
-                      cbuffer(cpter(i,k)+3+m) = phys_state(lchnk)%q(i,k,m)
+                      cbuffer(cpter(i,k)+4+m) = phys_state(lchnk)%q(i,k,m)
                    end do
 
                 end do
@@ -916,9 +924,10 @@ chnk_loop2 : &
                    dudtxy(i,k,j) = bbuffer(bpter(ib,k)+1)
                    ptxy  (i,j,k) = bbuffer(bpter(ib,k)+2)
                    delpxy(i,j,k) = bbuffer(bpter(ib,k)+3)
+                   dptdtxy(i,j,k) = bbuffer(bpter(ib,k)+4)
 
                    do m=1,pcnst
-                      tracer(i,j,k,m) = bbuffer(bpter(ib,k)+3+m)
+                      tracer(i,j,k,m) = bbuffer(bpter(ib,k)+4+m)
                    end do
 
                 enddo
@@ -949,7 +958,7 @@ chnk_loop2 : &
        call t_barrierf('sync_uv3s_update', grid%commxy)
        call t_startf('uv3s_update')
        if (iam .lt. grid%npes_xy) then
-          call uv3s_update(grid, dudtxy, u3sxy, dvdtxy, v3sxy, dt5, &
+           call uv3s_update(grid, dudtxy, u3sxy, du3sdtxy, dvdtxy, v3sxy, dv3sdtxy, dt5, &
                            dyn_state%am_geom_crrct)
        end if  ! (iam .lt. grid%npes_xy)
        call t_stopf('uv3s_update')
@@ -969,7 +978,7 @@ chnk_loop2 : &
           cappa3v = cappa
        endif
        call p_d_adjust(grid, tracer, dummy_pelnxy, pkxy, pkzxy, zvir, cappa3v, &
-                       delpxy, ptxy, pexy, psxy, ptop)
+                       delpxy, ptxy, dptdtxy, pexy, psxy, ptop)
     end if  ! (iam .lt. grid%npes_xy)
     call t_stopf  ('p_d_adjust')
 

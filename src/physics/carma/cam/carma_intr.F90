@@ -96,12 +96,13 @@ module carma_intr
   
   
   ! Gas Statistics
-  integer, parameter             :: NGSDIAGS         = 5          ! Number of gas diagnostics ...
+  integer, parameter             :: NGSDIAGS         = 7          ! Number of gas diagnostics ...
   integer, parameter             :: GSDIAGS_SI       = 1          ! saturation wrt ice
   integer, parameter             :: GSDIAGS_SL       = 2          ! saturation wrt water
   integer, parameter             :: GSDIAGS_EI       = 3          ! equilibrium vp wrt ice
   integer, parameter             :: GSDIAGS_EL       = 4          ! equilibrium vp wrt water
   integer, parameter             :: GSDIAGS_WT       = 5          ! weight percent composition for aerosols
+  integer, parameter             :: GSDIAGS_GS       = 6          ! growth scaling factor
   
   ! Step Statistics
   integer, parameter             :: NSPDIAGS         = 2          ! Number of step diagnostics ...
@@ -181,7 +182,7 @@ contains
          get_sw_spectral_boundaries, get_lw_spectral_boundaries
     use cam_logfile,     only : iulog
     use cam_control_mod, only : initial_run
-    use physconst,    only: gravit, p_rearth=>rearth, mwdry, mwh2o
+    use physconst,    only: gravit, p_rearth=>rearth, mwdry, mwh2o, mwco2, mwso2, mwo3
     use phys_control, only: phys_getopts
 
     implicit none
@@ -216,6 +217,9 @@ contains
     REARTH  = p_rearth * RM2CGS 
     WTMOL_AIR = mwdry 
     WTMOL_H2O = mwh2o 
+    WTMOL_CO2 = mwco2 
+    WTMOL_SO2 = mwso2 
+    WTMOL_O3  = mwo3 
     R_AIR = RGAS / WTMOL_AIR
     CP = cpair * 1.e7_r8 / 1000._r8
     RKAPPA = R_AIR / CP
@@ -273,8 +277,10 @@ contains
       write(LUNOPRT,*) '  carma_do_emission   = ', carma_do_emission
       write(LUNOPRT,*) '  carma_do_fixedinit  = ', carma_do_fixedinit
       write(LUNOPRT,*) '  carma_do_grow       = ', carma_do_grow
+      write(LUNOPRT,*) '  carma_do_grow_limit = ', carma_do_grow_limit
       write(LUNOPRT,*) '  carma_do_explised   = ', carma_do_explised
       write(LUNOPRT,*) '  carma_do_incloud    = ', carma_do_incloud
+      write(LUNOPRT,*) '  carma_do_oxid       = ', carma_do_oxid
       write(LUNOPRT,*) '  carma_do_partialinit= ', carma_do_partialinit
       write(LUNOPRT,*) '  carma_do_pheat      = ', carma_do_pheat
       write(LUNOPRT,*) '  carma_do_pheatatm   = ', carma_do_pheatatm
@@ -295,6 +301,8 @@ contains
       write(LUNOPRT,*) '  carma_minsubsteps   = ', carma_minsubsteps
       write(LUNOPRT,*) '  carma_maxsubsteps   = ', carma_maxsubsteps
       write(LUNOPRT,*) '  carma_maxretries    = ', carma_maxretries
+      write(LUNOPRT,*) '  carma_grow_limit_retries = ', carma_grow_limit_retries
+      write(LUNOPRT,*) '  carma_grow_limit_scale   = ', carma_grow_limit_scale
       write(LUNOPRT,*) '  carma_vf_const      = ', carma_vf_const
       write(LUNOPRT,*) '  cldfrc_incloud      = ', CLDFRC_INCLOUD
       write(LUNOPRT,*) '  carma_reftfile      = ', trim(carma_reftfile)
@@ -316,6 +324,8 @@ contains
                           do_drydep     = carma_do_drydep, &
                           do_fixedinit  = carma_do_fixedinit, &
                           do_grow       = carma_do_grow, &
+                          do_grow_limit = carma_do_grow_limit, &
+                          do_oxid       = carma_do_oxid, &
                           do_explised   = carma_do_explised, &
                           do_incloud    = carma_do_incloud, &
                           do_partialinit= carma_do_partialinit, &
@@ -329,6 +339,8 @@ contains
                           minsubsteps   = carma_minsubsteps, &
                           maxsubsteps   = carma_maxsubsteps, &
                           maxretries    = carma_maxretries, &
+                          glim_retries  = carma_grow_limit_retries, &
+                          glim_scale    = carma_grow_limit_scale, &
                           vf_const      = carma_vf_const, &
                           conmax        = carma_conmax, &
                           cstick        = carma_cstick, &
@@ -417,6 +429,9 @@ contains
     if ((masterproc) .and. (initial_run) .and. (radiation_scheme == "rrtmg") .and. (carma_do_optics)) then
       call CARMA_CreateOpticsFile(carma, rc)
        if (rc < 0) call endrun('carma_register::carma_CreateOpticsFiles failed.')
+
+       call CARMA_CreateMixOpticsFile(carma, rc)
+       if (rc < 0) call endrun('carma_register::carma_CreateMixOpticsFiles failed.')
     end if
     
     return
@@ -625,6 +640,9 @@ contains
       call addfld(trim(sname)//'PA', (/ 'lev' /), 'A', 'cm2', trim(sname) // ' projected area')
       call addfld(trim(sname)//'AR', (/ 'lev' /), 'A', '        ', trim(sname) // ' area ratio')
       call addfld(trim(sname)//'VM', (/ 'lev' /), 'A', 'm/s', trim(sname) // ' fall velocity')
+      call addfld(trim(sname)//'EM', (/ 'lev' /), 'A', 'kg/kg/s',trim(sname) // ' emissions')
+      call addfld(trim(sname)//'SW', horiz_only, 'A', 'kg/m2/s', trim(sname) // ' wet deposition flux at surface')
+      call addfld(trim(sname)//'DD', horiz_only, 'A', 'kg/m2/s', trim(sname) // ' dry deposition flux at surface')
 
       if (history_carma) then
          call add_default(trim(sname)//'ND', 1, ' ')
@@ -638,6 +656,9 @@ contains
          call add_default(trim(sname)//'PA', 1, ' ')
          call add_default(trim(sname)//'AR', 1, ' ')
          call add_default(trim(sname)//'VM', 1, ' ')
+         call add_default(trim(sname)//'EM', 1, ' ')
+         call add_default(trim(sname)//'SW', 1, ' ')
+         call add_default(trim(sname)//'DD', 1, ' ')
 
          if (carma_do_grow) then
             call add_default(trim(sname)//'JN', 1, ' ')
@@ -674,10 +695,17 @@ contains
            trim(cnst_name(icnst)) // ' equilibrium vmr wrt liquid')
       call addfld(trim(cnst_name(icnst))//'WT', (/ 'lev' /), 'A', '%',       &
            trim(cnst_name(icnst)) // ' weight percent aerosol composition')
+     call addfld(trim(cnst_name(icnst))//'SF', horiz_only, 'A', 'kg/kg/s ', &
+           trim(cnst_name(icnst)) // ' surface emission')
+      call addfld(trim(cnst_name(icnst))//'EM', (/ 'lev' /), 'A', 'kg/kg/s ', &
+           trim(cnst_name(icnst)) // ' emission')
+      call addfld(trim(cnst_name(icnst))//'GS', horiz_only, 'A', 'fraction', &
+           trim(cnst_name(icnst)) // ' growth limit scaling factor')
       
       if (history_carma) then
          call add_default(trim(cnst_name(icnst))//'SI', 1, ' ')
          call add_default(trim(cnst_name(icnst))//'SL', 1, ' ')
+         call add_default(trim(cnst_name(icnst))//'EM', 1, ' ')
       end if
     end do
     
@@ -695,8 +723,16 @@ contains
          call add_default('CRLNSTEP', 1, ' ')
       end if
     end if
+        
+    ! Add fields for sulfate radiation
+    if (carma_rad_feedback) then
+      call addfld('CRRADREFF', (/ 'lev' /), 'A',  'm', 'carma reff for radiation')
+      call addfld('CRRADMMR', (/ 'lev' /), 'A',   'kg/kg', 'carma mmr for radiation')
+    end if
     
-    
+     ! Add the heat emissions.
+    call addfld('HEATEM', (/ 'lev' /), 'A', 'J/kg/s', 'emissions of dry static energy')
+   
     ! Set up the reference atmosphere that can be used for fixed initialization. This is
     ! an approximate atmospheric used to define average fall velocities, coagulation
     ! kernels, and growth parameters.
@@ -708,7 +744,7 @@ contains
       if (is_first_step()) then      
         call carma_getT(carma_t_ref)
         if (carma%f_igash2o /= 0)    call carma_getH2O(carma_h2o_ref)
-        if (carma%f_igash2So4 /= 0)  call carma_getH2SO4(carma_h2so4_ref)
+        if (carma%f_igash2so4 /= 0)  call carma_getH2SO4(carma_h2so4_ref)
       end if
 
       if (masterproc) then
@@ -958,6 +994,7 @@ contains
     real(r8)              :: eqice(pver)                            ! equil vp wrt ice
     real(r8)              :: eqliq(pver)                            ! equil vp wrt liquid
     real(r8)              :: wtpct(pver)                            ! weight percent aerosol composition
+    real(r8)              :: grow_scale(pver)                       ! growth limit scaling factor
     real(r8)              :: time                                   ! the total elapsed time (s)
     real(r8)              :: dlat                                   ! latitude spacing
     real(r8)              :: r(NBIN)                                ! particle radius (cm)
@@ -1418,7 +1455,7 @@ contains
         pa(:)  = 0.0_r8
         vm(:)  = 0.0_r8
         ar(:)  = 0.0_r8
-
+      
         do ibin = 1, NBIN
           call CARMASTATE_GetBin(cstate, ielem, ibin, newstate(:), rc, &
                  numberDensity=numberDensity, nucleationRate=nucleationRate, surface=dd, vd=vd, vf=vf, dtpart=dtpart)
@@ -1524,7 +1561,7 @@ contains
         call pbuf_get_field(pbuf, ipbuf4satl(igas), satl_ptr)
 
         call CARMASTATE_GetGas(cstate, igas, newstate(:), rc, satice=satice, satliq=satliq, &
-         eqice=eqice, eqliq=eqliq, wtpct=wtpct)
+         eqice=eqice, eqliq=eqliq, wtpct=wtpct, grow_scale=grow_scale)
         if (rc < 0) call endrun('carma_timestep_tend::CARMASTATE_GetGas failed.')
           
         icnst = icnst4gas(igas)
@@ -1536,6 +1573,7 @@ contains
         gsdiags(icol, :, igas, GSDIAGS_EI) = eqice(:) 
         gsdiags(icol, :, igas, GSDIAGS_EL) = eqliq(:)
         gsdiags(icol, :, igas, GSDIAGS_WT) = wtpct(:)
+        gsdiags(icol, :, igas, GSDIAGS_GS) = grow_scale(:)
         
         ! Store the values needed for substepping in the physics buffer.
         gc_ptr(icol,:)    = newstate(:)
@@ -1589,7 +1627,7 @@ contains
     
      
     ! Output diagnostic fields.
-    call carma_output_diagnostics(state_loc, ptend, gpdiags, sbdiags, gsdiags, spdiags, bndiags)
+    call carma_output_diagnostics(pbuf, state_loc, ptend, gpdiags, sbdiags, gsdiags, spdiags, bndiags)
 
   end subroutine carma_timestep_tend
   
@@ -1755,11 +1793,12 @@ contains
   !!
   !! @author  Chuck Bardeen
   !! @version May-2009
-  subroutine carma_output_diagnostics(state, ptend, gpdiags, sbdiags, gsdiags, spdiags, bndiags)
+  subroutine carma_output_diagnostics(pbuf, state, ptend, gpdiags, sbdiags, gsdiags, spdiags, bndiags)
     use cam_history, only: outfld
 
     implicit none
 
+    type(physics_buffer_desc), pointer :: pbuf(:)               !! physics buffer
     type(physics_state), intent(in)   :: state          !! Physics state variables - before CARMA
     type(physics_ptend), intent(in)   :: ptend          !! indivdual parameterization tendencies
     real(r8), intent(in), dimension(pcols, pver, NGROUP, NGPDIAGS) :: gpdiags  !! CARMA group diagnostic output       
@@ -1783,6 +1822,9 @@ contains
     integer           :: maxbin    ! last prognostic bin
     logical           :: is_cloud  ! is the group a cloud?
     logical           :: do_drydep ! is dry deposition enabled?
+    real(r8)          :: totdd(pcols) ! total dry deposition
+    real(r8), pointer, dimension(:,:)    :: reffsulf_ptr          ! Sulfate effective radius pointer
+    real(r8), pointer, dimension(:,:)    :: mmrsulf_ptr           ! Sulfate mass mixing ratio pointer
        
     ! Initialize the return code.
     rc = 0
@@ -1853,9 +1895,12 @@ contains
       call outfld(trim(sname)//'VM', gpdiags(:, :, igroup, GPDIAGS_VM), pcols, lchnk) 
       
       if (do_drydep) then
+        totdd(:) = 0._r8
         do ibin = 1, NBIN
           call outfld(trim(btndname(igroup, ibin))//'VD', sbdiags(:, ibin, ienconc, SBDIAGS_VD), pcols, lchnk)
+          totdd(:) = totdd(:) + sbdiags(:, ibin, ienconc, SBDIAGS_DD)
         end do
+        call outfld(trim(sname)//'DD', totdd(:), pcols, lchnk)
       end if
     end do
     
@@ -1871,11 +1916,25 @@ contains
       call outfld(trim(cnst_name(icnst))//'EI', gsdiags(:, :, igas, GSDIAGS_EI), pcols, lchnk) 
       call outfld(trim(cnst_name(icnst))//'EL', gsdiags(:, :, igas, GSDIAGS_EL), pcols, lchnk) 
       call outfld(trim(cnst_name(icnst))//'WT', gsdiags(:, :, igas, GSDIAGS_WT), pcols, lchnk) 
+      call outfld(trim(cnst_name(icnst))//'GS', gsdiags(:, :, igas, GSDIAGS_GS), pcols, lchnk) 
     end do
     
     ! Output the temperature tendency.
     if (carma_do_thermo) then
        call outfld('CRTT', ptend%s(:, :) / cpair, pcols, lchnk) 
+    end if
+    
+    ! Output the effective radius and mass used for the sulfate radiation
+    ! calculation.
+    !
+    ! NOTE: This is using a mechanism that was put in for prescribing
+    ! volcanic aerosols, so it can not be combined with them.
+    if (carma_rad_feedback) then
+      call pbuf_get_field(pbuf, pbuf_get_index("VOLC_RAD_GEOM"), reffsulf_ptr)
+      call outfld('CRRADREFF', reffsulf_ptr, pcols, lchnk)
+      
+      call pbuf_get_field(pbuf, pbuf_get_index("VOLC_MMR"), mmrsulf_ptr)
+      call outfld('CRRADMMR', mmrsulf_ptr, pcols, lchnk)
     end if
               
     return
@@ -1911,12 +1970,16 @@ contains
     integer      :: cnsttype                ! constituent type
     integer      :: maxbin                  ! last prognostic bin
     integer      :: rc                      ! CARMA return code
+    real(r8)     :: totem(pcols, pver)      ! total emission
+    integer      :: ienconc
+    character(len=8) :: sname               ! short (CAM) name
+    integer      :: igas                    ! gas index
 
     ! Initialize the return code.
     rc = 0
 
     ! Initialize the output tendency structure.
-    call physics_ptend_init(ptend,state%psetcols, 'CARMA (emission)', lq=lq_carma)
+    call physics_ptend_init(ptend,state%psetcols, 'CARMA (emission)', ls=carma_do_emit_heat, lq=lq_carma)
 
     if (.not. carma_flag) return
     if (.not. carma_do_emission) return
@@ -1927,40 +1990,79 @@ contains
     ! Provide emissions rates for particles.
     !
     ! NOTE: This can only be done for prognostic groups.
-    do ielem = 1, NELEM
-      call CARMAELEMENT_Get(carma, ielem, rc, igroup=igroup)
-      if (rc < 0) call endrun('carma_drydep_tend::CARMAELEMENT_Get failed.')
+    if (carma_do_emit_part) then
+      do ielem = 1, NELEM
+        call CARMAELEMENT_Get(carma, ielem, rc, igroup=igroup)
+        if (rc < 0) call endrun('carma_drydep_tend::CARMAELEMENT_Get failed.')
       
-      call CARMAGROUP_Get(carma, igroup, rc, cnsttype=cnsttype, maxbin=maxbin)
-      if (rc < 0) call endrun('carma_drydep_tend::CARMAGROUP_Get failed.')
+        call CARMAGROUP_Get(carma, igroup, rc, cnsttype=cnsttype, maxbin=maxbin, ienconc=ienconc, shortname=sname)
+        if (rc < 0) call endrun('carma_drydep_tend::CARMAGROUP_Get failed.')
       
-      if (cnsttype == I_CNSTTYPE_PROGNOSTIC) then
+        if (cnsttype == I_CNSTTYPE_PROGNOSTIC) then
       
-        do ibin = 1, NBIN
+          totem(:, :) = 0._r8
+      
+          do ibin = 1, NBIN
 
-          ! Bins past maxbin are treated as diagnostic even if the group
-          ! is prognostic and thus are not advected in the paerent model.
-          if (ibin <= maxbin) then
+            ! Bins past maxbin are treated as diagnostic even if the group
+            ! is prognostic and thus are not advected in the paerent model.
+            if (ibin <= maxbin) then
     
-            icnst = icnst4elem(ielem, ibin)
+              icnst = icnst4elem(ielem, ibin)
           
-            call CARMA_EmitParticle(carma, ielem, ibin, icnst, dt, state, cam_in, tendency, surfaceFlux, rc)
-            if (rc < 0) call endrun('carma_emission_tend::CARMA_EmitParticle failed.')
+              call CARMA_EmitParticle(carma, ielem, ibin, icnst, dt, state, cam_in, tendency, surfaceFlux, rc)
+              if (rc < 0) call endrun('carma_emission_tend::CARMA_EmitParticle failed.')
           
-            ! Add any surface flux here.
-            cam_in%cflx(:ncol, icnst) = surfaceFlux(:ncol)
-            call outfld(trim(cnst_name(icnst))//'SF', cam_in%cflx(:ncol, icnst), ncol, lchnk)
+              ! Add any surface flux here.
+              cam_in%cflx(:ncol, icnst) = cam_in%cflx(:ncol, icnst) + surfaceFlux(:ncol)
+              call outfld(trim(cnst_name(icnst))//'SF', surfaceFlux(:ncol), ncol, lchnk)
             
-            ! For emissions into the atmosphere, put the emission here.
-            ptend%q(:ncol, :pver, icnst) = tendency(:ncol, :pver)
-            call outfld(trim(cnst_name(icnst))//'EM', ptend%q(:ncol, :, icnst), ncol, lchnk)
+              ! For emissions into the atmosphere, put the emission here.
+              ptend%q(:ncol, :pver, icnst) = ptend%q(:ncol, :pver, icnst) + tendency(:ncol, :pver)
+              call outfld(trim(cnst_name(icnst))//'EM', tendency(:ncol, :), ncol, lchnk)
+            
+              if (ielem == ienconc) then
+                totem(:ncol,:pver) = totem(:ncol,:pver) + ptend%q(:ncol, :pver, icnst)
+              end if
+            end if
+          enddo
+        
+          if (ielem == ienconc) then
+            call outfld(trim(sname)//'EM', totem(:ncol, :), ncol, lchnk)
           end if
-        enddo
-      end if
-    enddo
+        
+        end if
+      enddo
+    end if
     
-    ! No emissions rate is set up for gases, but it could be added here.
+    ! Emission for gases.
+    if (carma_do_emit_gas) then
+      do igas = 1, NGAS
+        icnst = icnst4gas(igas)
 
+        call CARMA_EmitGas(carma, igas, icnst, dt, state, cam_in, tendency, surfaceFlux, rc)
+        if (rc < 0) call endrun('carma_emission_tend::CARMA_EmitGas failed.')
+
+       ! Add any surface flux here.
+       cam_in%cflx(:ncol, icnst) = cam_in%cflx(:ncol, icnst) + surfaceFlux(:ncol)
+       call outfld(trim(cnst_name(icnst))//'SF', surfaceFlux(:ncol), ncol, lchnk)
+     
+       ! For emissions into the atmosphere, put the emission here.
+        ptend%q(:ncol, :pver, icnst) = ptend%q(:ncol, :pver, icnst) + tendency(:ncol, :pver)
+        call outfld(trim(cnst_name(icnst))//'EM', tendency(:ncol, :), ncol, lchnk)
+      end do
+    end if
+
+    ! Emission of heat.
+    if (carma_do_emit_heat) then
+    
+      call CARMA_EmitHeat(carma, dt, state, cam_in, tendency, rc)
+      if (rc < 0) call endrun('carma_emission_tend::CARMA_EmitHeat failed.')
+    
+      ptend%s(:ncol, :pver) = ptend%s(:ncol, :pver) + tendency(:ncol, :pver)
+      call outfld('HEATEM', tendency(:ncol, :), ncol, lchnk)
+    end if
+    
     return
   end subroutine carma_emission_tend 
 
@@ -2026,6 +2128,9 @@ contains
     integer                             :: k
     real(r8)                            :: sflx(pcols)            ! Surface Flux (kg/m2/s)
     integer                             :: maxbin
+    integer                             :: ienconc
+    character(len=8)                    :: sname                  ! short (CAM) name
+    real(r8)                            :: totsw(pcols)
 
     ! physics buffer 
     integer itim_old, ifld
@@ -2107,10 +2212,12 @@ contains
       if (rc < 0) call endrun('carma_wetdep_tend::CARMAELEMENT_Get failed.')
       
       call CARMAGROUP_Get(carma, igroup, rc, cnsttype=cnsttype, do_wetdep=do_wetdep, &
-        solfac=solfac, scavcoef=scavcoef, maxbin=maxbin)
+        solfac=solfac, scavcoef=scavcoef, maxbin=maxbin, ienconc=ienconc, shortname=sname)
       if (rc < 0) call endrun('carma_wetdep_tend::CARMAGROUP_Get failed.')
       
       if ((do_wetdep) .and. (cnsttype == I_CNSTTYPE_PROGNOSTIC)) then
+      
+        totsw(:ncol) = 0._r8
       
         do ibin = 1, NBIN
         
@@ -2195,12 +2302,21 @@ contains
             enddo
 
             call outfld(trim(cnst_name(icnst))//'SW', sflx, pcols, lchnk)
-
+            
+            if (ielem == ienconc) then
+              totsw(:ncol) = totsw(:ncol) + sflx(:ncol) 
+            end if
+            
             ! Add this to the surface amount of the constituent
             call CARMA_WetDeposition(carma, ielem, ibin, sflx, cam_out, state, rc)
  
           end if
         end do
+        
+        if (ielem == ienconc) then
+          call outfld(trim(sname)//'SW', totsw, pcols, lchnk)
+        end if
+        
       end if
     end do
 
@@ -2257,6 +2373,7 @@ contains
     real(kind=f)                        :: Qext
     real(kind=f)                        :: Qsca
     real(kind=f)                        :: asym
+    real(kind=f)                        :: rcore
     integer                             :: start_text(2), count_text(2)
     integer                             :: sw_r_refidx_var, sw_i_refidx_var, lw_r_refidx_var, lw_i_refidx_var
     integer                             :: nrh
@@ -2265,6 +2382,7 @@ contains
     integer                             :: LUNOPRT              ! logical unit number for output
     logical                             :: do_print             ! do print output?
     integer                             :: ret
+    logical                             :: ismixed
     
     
     ! Assume success.
@@ -2280,11 +2398,11 @@ contains
       ! Get the necessary group properties.
       call CARMAGROUP_Get(carma, igroup, rc, do_mie=do_mie, name=name, shortname=shortname, r=r, &
                           rlow=rlow, rup=rup, rmass=rmass, refidx=refidx, irhswell=irhswell, &
-                          ienconc=ienconc, cnsttype=cnsttype, maxbin=maxbin)
+                          ienconc=ienconc, cnsttype=cnsttype, maxbin=maxbin, is_mixed=ismixed)
       if (rc < 0) call endrun('carma_CreateOpticsFile::CARMAGROUP_Get failed.')
       
       ! Are we supposed to do the mie calculation for this group?
-      if ((do_mie) .and. (cnsttype == I_CNSTTYPE_PROGNOSTIC)) then
+      if ((do_mie) .and. (cnsttype == I_CNSTTYPE_PROGNOSTIC) .and. (.not. ismixed)) then
       
         call CARMAELEMENT_Get(carma, ienconc, rc, rho=rho)
         if (rc < 0) call endrun('carma_CreateOpticsFile::CARMAELEMENT_Get failed.')
@@ -2486,7 +2604,7 @@ contains
               
               ! Calculate at each wavelength.
               do iwave = 1, NWAVE
-write(carma%f_LUNOPRT,*) "CARMA mie calc:  start  ", igroup, ibin, iwave, carma%f_wave(iwave), carma%f_group(igroup)%f_nmon(ibin)
+!write(carma%f_LUNOPRT,*) "CARMA mie calc:  start  ", igroup, ibin, iwave, carma%f_wave(iwave), carma%f_group(igroup)%f_nmon(ibin)
 
         
                 ! Using Mie code, calculate the optical properties: extinction coefficient,
@@ -2503,12 +2621,14 @@ write(carma%f_LUNOPRT,*) "CARMA mie calc:  start  ", igroup, ibin, iwave, carma%
                          carma%f_group(igroup)%f_rmon, &
                          carma%f_group(igroup)%f_falpha, &
                          carma%f_group(igroup)%f_refidx(iwave), &
+                         rcore, &
+                         carma%f_group(igroup)%f_refidx_core(iwave), &
                          Qext, &
                          Qsca, &
                          asym, &
                          rc)
                 if (rc < 0) call endrun('carma_CreateOpticsFile::mie failed.')
-write(carma%f_LUNOPRT,*) "CARMA mie calc:  done  ", Qext, Qsca, asym
+!write(carma%f_LUNOPRT,*) "CARMA mie calc:  done  ", Qext, Qsca, asym
     
               
                 ! Calculate  the shortwave and longwave properties?
@@ -2563,6 +2683,431 @@ write(carma%f_LUNOPRT,*) "CARMA mie calc:  done  ", Qext, Qsca, asym
     
     return
   end subroutine CARMA_CreateOpticsFile 
+  
+
+  !! This routine creates files containing optical properties for radiatively
+  !! active particle types that are mixtures. These optical properties are used
+  !! by the RRTMG radiation code to include the impact of CARMA particles in
+  !! the radiative transfer calculation.
+  !!
+  !! For mixtures, a file need to be created for each composition type that has
+  !! things like density and refractive index. Another file needs to be created
+  !! that is a lookup table for the optical properties based up different
+  !! mixtures of the components. The actual calculation of the optical
+  !! properties will be in coreshell_aer_opt.F90
+  !!
+  !! NOTE: This routine is currently set up for dry 2 component core/shell
+  !! particles. In the future in could be enhanced for other mixtures.
+  subroutine CARMA_CreateMixOpticsFile(carma, rc)
+    use radconstants, only : nswbands, nlwbands
+    use wrap_nf
+    use wetr, only         : getwetr
+    
+    implicit none
+
+    type(carma_type), intent(inout)     :: carma         !! the carma object
+    integer, intent(out)                :: rc            !! return code, negative indicates failure
+
+    ! Local variables
+    integer, parameter                  :: NFRAC = 15
+    integer                             :: igroup, ibin, iwave, irh, ielem, ielem2
+    integer                             :: irhswell
+    integer                             :: ienconc
+    real(kind=f)                        :: rho(NBIN), rhopwet, rhoelem(NBIN)
+    real(kind=f)                        :: r(NBIN), rmass(NBIN), rlow(NBIN), rup(NBIN)
+    real(kind=f)                        :: wave(NWAVE)
+    complex(kind=f)                     :: refidx(NWAVE), refidx_core(NWAVE), refidx_elem(NWAVE)
+    character(len=CARMA_NAME_LEN)       :: name
+    character(len=CARMA_SHORT_NAME_LEN) :: shortname, elemsname
+    logical                             :: do_mie
+    integer                             :: fid
+    integer                             :: cfdim, lwdim, swdim
+    integer                             :: cfvar, lwvar, swvar
+    integer                             :: abs_lw_var
+    integer                             :: ext_sw_var, abs_sw_var, asm_sw_var
+    integer                             :: sw_cf_var, lw_cf_var
+    integer                             :: refrlvar, refilvar, refrsvar, refisvar
+    integer                             :: omdim, andim, namedim 
+    integer                             :: omvar, anvar, namevar
+    integer                             :: ncfvar, massvar, rtotvar, rcorvar
+    integer                             :: dimids(2)
+    integer                             :: denvar, slogvar, dryrvar, rminvar, rmaxvar, hygrovar, ntmvar
+    real(kind=f)                        :: abs_lw(NFRAC, nlwbands)
+    real(kind=f)                        :: ext_sw(NFRAC, nswbands)
+    real(kind=f)                        :: abs_sw(NFRAC, nswbands)
+    real(kind=f)                        :: asm_sw(NFRAC, nswbands)
+    character(len=8)                    :: c_name                   ! constituent name  
+    character(len=32)                   :: aer_name                 ! long enough for both aername and name  
+    character(len=255)                  :: filepath
+    real(kind=f)                        :: rwet
+    real(kind=f)                        :: Qext
+    real(kind=f)                        :: Qsca
+    real(kind=f)                        :: asym
+    real(kind=f)                        :: rcore(NFRAC), rtotal(NFRAC), volcore, voltotal, rhocore, rhopart
+    integer                             :: start_text(2), count_text(2)
+    integer                             :: sw_r_refidx_var, sw_i_refidx_var, lw_r_refidx_var, lw_i_refidx_var
+    integer                             :: cnsttype               ! constituent type
+    integer                             :: maxbin                 ! last prognostic bin
+    integer                             :: LUNOPRT              ! logical unit number for output
+    logical                             :: do_print             ! do print output?
+    integer                             :: ret
+    logical                             :: ismixed
+    integer                             :: ncore
+    integer                             :: icorelem(NELEM)
+    integer                             :: ifrac
+    
+    real(kind=f), parameter             :: corefrac(NFRAC) = (/ 0.0_r8, 0.01_r8, 0.02_r8, 0.04_r8, &
+                                             0.08_r8, 0.1_r8, 0.2_r8, 0.3_r8, 0.4_r8, 0.5_r8, 0.6_r8, &
+                                             0.7_r8, 0.8_r8, 0.9_r8, 1._r8 /)
+    
+    
+    ! Assume success.
+    rc = 0
+    
+    ! Get the wavelength structure.
+    call CARMA_GET(carma, rc, wave=wave, do_print=do_print, LUNOPRT=LUNOPRT)
+    if (rc < 0) call endrun('carma_CreateMixOpticsFile::CARMA_Get failed.')
+    
+    ! Process each group that is defined in the model.
+    do igroup = 1, NGROUP
+    
+      ! Get the necessary group properties.
+      call CARMAGROUP_Get(carma, igroup, rc, do_mie=do_mie, name=name, shortname=shortname, r=r, &
+                          rlow=rlow, rup=rup, rmass=rmass, refidx=refidx, irhswell=irhswell, &
+                          ienconc=ienconc, cnsttype=cnsttype, maxbin=maxbin, is_mixed=ismixed, &
+                          ncore=ncore, icorelem=icorelem, refidx_core=refidx_core, rhocore=rhocore, &
+                          rhopart=rhopart)
+      if (rc < 0) call endrun('carma_CreateMixOpticsFile::CARMAGROUP_Get failed.')
+      
+      ! Are we supposed to do the mie calculation for this group?
+      if ((do_mie) .and. (cnsttype == I_CNSTTYPE_PROGNOSTIC) .and. ismixed) then
+      
+        ! Only support 2 component mixtures at the moment.
+        if (ncore .ne. 1) call endrun('carma_CreateMixOpticsFile::CARMAGROUP_Get Only two component mixtures supported.')
+        
+        ! For each component, create a aerosol properties file.
+        !
+        ! NOTE: To do this right, need to move refractive index to the element.
+        do ielem = 1, ncore+1
+        
+          if (ielem .eq. ncore+1) then
+          	ielem2 = ienconc
+          	refidx_elem = refidx
+          else
+            ielem2 = icorelem(ielem)
+          	refidx_elem = refidx_core
+          end if
+        
+          ! Get the necessary group properties.
+          call CARMAELEMENT_Get(carma, ielem2, rc, rho=rhoelem, shortname=elemsname)
+          if (rc < 0) call endrun('carma_CreateMixOpticsFile::CARMAGROUP_Get failed.')
+
+            ! The fields in the file need to be:
+            !
+            !   lw_band
+            !   sw_band
+            !   refindex_real_aer_sw
+            !   refindex_im_aer_sw
+            !   refindex_real_aer_lw
+            !   refindex_im_aer_lw
+            !   density_aer
+            !   hygro_aer           
+
+            filepath = trim(carma_model) // '_' // trim(elemsname) // '_rrtmg.nc'
+            
+            if (do_print) write(LUNOPRT,*) 'Creating CARMA mix optics properties file ... ', trim(filepath)
+
+            ! Create the file.
+            call wrap_create(filepath, NF90_CLOBBER, fid)
+
+            ! Define the dimensions: rh, lwbands, swbands
+            call wrap_def_dim(fid, 'lw_band', nlwbands, lwdim)
+            call wrap_def_dim(fid, 'sw_band', nswbands, swdim)
+
+            write(LUNOPRT,*) "Defined lw_band, and sw_band dims."
+
+            dimids(1) = lwdim
+            call wrap_def_var(fid, 'lw_band', NF90_DOUBLE, 1, dimids(1:1), lwvar)
+            call wrap_def_var(fid, 'refindex_real_aer_lw', NF90_DOUBLE, 1, dimids(1:1), refrlvar)
+            call wrap_def_var(fid, 'refindex_im_aer_lw', NF90_DOUBLE, 1, dimids(1:1), refilvar)
+            
+            dimids(1) = swdim
+            call wrap_def_var(fid, 'sw_band', NF90_DOUBLE, 1, dimids(1:1), swvar)
+            call wrap_def_var(fid, 'refindex_real_aer_sw', NF90_DOUBLE, 1, dimids(1:1), refrsvar)
+            call wrap_def_var(fid, 'refindex_im_aer_sw', NF90_DOUBLE, 1, dimids(1:1), refisvar)
+
+            call wrap_put_att_text(fid, lwvar, 'units', 'm') 
+            call wrap_put_att_text(fid, swvar, 'units', 'm') 
+  
+            call wrap_put_att_text(fid, lwvar, 'long_name', 'longwave bands')
+            call wrap_put_att_text(fid, swvar, 'long_name', 'shortwave bands')
+            call wrap_put_att_text(fid, refrlvar, 'long_name', 'real refractive index of water - longwave')
+            call wrap_put_att_text(fid, refilvar, 'long_name', 'imaginary refractive index of water - longwave')
+            call wrap_put_att_text(fid, refrsvar, 'long_name', 'real refractive index of water - shortwave')
+            call wrap_put_att_text(fid, refisvar, 'long_name', 'imaginary refractive index of water - shortwave')
+
+            write(LUNOPRT,*) "Defined lw_band, and sw_band vars."
+            
+            call wrap_def_var(fid, 'density',            NF90_DOUBLE, 0, dimids(1:0), denvar)
+            call wrap_def_var(fid, 'hygroscopicity',     NF90_DOUBLE, 0, dimids(1:0), hygrovar)
+            
+            call wrap_put_att_text(fid, denvar,   'units', 'kg m^-3') 
+            call wrap_put_att_text(fid, hygrovar, 'units', '-') 
+  
+            call wrap_put_att_text(fid, denvar,   'long_name', 'aerosol material density') 
+            call wrap_put_att_text(fid, hygrovar, 'long_name', 'hygroscopicity of aerosol') 
+            
+  
+             ! Define fields that define the aerosol properties.
+            call wrap_def_dim(fid, 'opticsmethod_len',  32, omdim)
+            dimids(1) = omdim
+            call wrap_def_var(fid, 'opticsmethod',  NF90_CHAR, 1, dimids(1:1), omvar)
+
+            write(LUNOPRT,*) "Defined omdim."
+
+            write(LUNOPRT,*) "Defined all variables."
+
+            ! End the defintion phase of the netcdf file.      
+            call wrap_enddef(fid)
+
+            ! Write out the dimensions.
+            call wrap_put_var_realx(fid, lwvar, wave(:nlwbands) * 1e-2_f)
+            call wrap_put_var_realx(fid, swvar, wave(nlwbands+1:) * 1e-2_f)
+            
+            ! Write of the refractive indicies
+            call wrap_put_var_realx(fid, refrlvar, real(refidx_elem(:nlwbands)))
+            call wrap_put_var_realx(fid, refilvar, aimag(refidx_elem(:nlwbands)))
+            call wrap_put_var_realx(fid, refrsvar, real(refidx_elem(:nswbands)))
+            call wrap_put_var_realx(fid, refisvar, aimag(refidx_elem(:nswbands)))
+                          
+            start_text(1) = 1
+            count_text(1) = len('sectional_props                 ')
+            call wrap_put_vara_text(fid, omvar, start_text, count_text, (/ 'sectional_props                 ' /))
+            
+            call wrap_put_var_realx(fid, denvar,   (/ rhoelem(1) * 1e-3_f / 1e-6_f /))
+            call wrap_put_var_realx(fid, hygrovar, (/ 0._f /))
+           
+            ! Close the file.
+            call wrap_close(fid)          
+        end do        
+        
+        ! A file needs to be created for each bin.
+        do ibin = 1, NBIN
+        
+          ! Bins past maxbin are treated as diagnostic even if the group
+          ! is prognostic and thus are not advected in the paerent model.
+          if (ibin <= maxbin) then
+    
+            ! The fields in the file need to be:
+            !
+            !   opticsmethod_len = 32
+            !   opticsmethod = "sectional"
+            !   lw_band
+            !   sw_band
+            !   corefrac_number
+            !   extpsw2(nfrac,nswbands)
+            !   abspsw2(nfrac,nswbands)
+            !   asmpsw2(nfrac,nswbands)
+            !   absplw2(nfrac,nlwbands)
+            !   corefracsw(nfrac)
+            !   corefraclw(nfrac)
+            
+
+            write(c_name, '(A, I2.2)') trim(shortname), ibin
+          
+            ! Construct the path to the file. Each model will have its own subdirectory
+            ! where the optical property files are stored.
+            filepath = trim(carma_model) // '_' // trim(c_name) // '_rrtmg.nc'
+            
+            if (do_print) write(LUNOPRT,*) 'Creating CARMA mix optics lookup table file ... ', trim(filepath)
+
+            ! Create the file.
+            call wrap_create(filepath, NF90_CLOBBER, fid)
+
+            ! Define the dimensions: rh, lwbands, swbands
+            call wrap_def_dim(fid, 'corefrac',  NFRAC,  cfdim)
+            call wrap_def_dim(fid, 'lw_band', nlwbands, lwdim)
+            call wrap_def_dim(fid, 'sw_band', nswbands, swdim)
+
+            write(LUNOPRT,*) "Defined corefrac, lw_band, and sw_band dims."
+
+            dimids(1) = cfdim
+            call wrap_def_var(fid, 'corefrac',  NF90_DOUBLE, 1, dimids(1:1), cfvar)
+            call wrap_def_var(fid, 'rtotal',  NF90_DOUBLE, 1, dimids(1:1), rtotvar)
+            call wrap_def_var(fid, 'rcore',  NF90_DOUBLE, 1, dimids(1:1), rcorvar)
+            
+            dimids(1) = lwdim
+            call wrap_def_var(fid, 'lw_band', NF90_DOUBLE, 1, dimids(1:1), lwvar)
+            
+            dimids(1) = swdim
+            call wrap_def_var(fid, 'sw_band', NF90_DOUBLE, 1, dimids(1:1), swvar)
+
+            call wrap_put_att_text(fid, cfvar, 'units', 'fraction') 
+            call wrap_put_att_text(fid, rtotvar, 'units', 'm') 
+            call wrap_put_att_text(fid, rcorvar, 'units', 'm') 
+            call wrap_put_att_text(fid, lwvar, 'units', 'm') 
+            call wrap_put_att_text(fid, swvar, 'units', 'm') 
+  
+            call wrap_put_att_text(fid, cfvar, 'long_name', 'core fraction')
+            call wrap_put_att_text(fid, rtotvar, 'long_name', 'total radius')
+            call wrap_put_att_text(fid, rcorvar, 'long_name', 'core radius')
+            call wrap_put_att_text(fid, lwvar, 'long_name', 'longwave bands')
+            call wrap_put_att_text(fid, swvar, 'long_name', 'shortwave bands')
+
+            write(LUNOPRT,*) "Defined corefracr, lw_band, and sw_band vars."
+
+            ! Define the variables: abs_lw, ext_sw, ssa_sw, asm_sw
+            dimids(1) = cfdim
+            dimids(2) = lwdim
+            call wrap_def_var(fid, 'absplw2', NF90_DOUBLE, 2, dimids, abs_lw_var)
+
+            call wrap_put_att_text(fid, abs_lw_var, 'units', 'meter^2 kilogram^-1') 
+
+            write(LUNOPRT,*) "Defined abs_lw."
+
+            dimids(1) = cfdim
+            dimids(2) = swdim
+            call wrap_def_var(fid, 'extpsw2', NF90_DOUBLE, 2, dimids, ext_sw_var)
+            call wrap_def_var(fid, 'abspsw2', NF90_DOUBLE, 2, dimids, abs_sw_var)
+            call wrap_def_var(fid, 'asmpsw2', NF90_DOUBLE, 2, dimids, asm_sw_var)
+            
+            call wrap_put_att_text(fid, abs_sw_var, 'units', 'meter^2 kilogram^-1') 
+            call wrap_put_att_text(fid, ext_sw_var, 'units', 'meter^2 kilogram^-1') 
+            call wrap_put_att_text(fid, asm_sw_var, 'units', '-') 
+
+            write(LUNOPRT,*) "Defined extpsw2, abspsw2, and asmpsw2."
+  
+             ! Define fields that define the aerosol properties.
+            call wrap_def_dim(fid, 'opticsmethod_len',  32, omdim)
+            dimids(1) = omdim
+            call wrap_def_var(fid, 'opticsmethod',  NF90_CHAR, 1, dimids(1:1), omvar)
+
+            write(LUNOPRT,*) "Defined omdim."
+
+            call wrap_def_var(fid, 'corefrac_number', NF90_INT, 0, dimids(1:0), ncfvar)
+            call wrap_put_att_text(fid, ncfvar,   'units', '') 
+            call wrap_put_att_text(fid, ncfvar,   'long_name', 'number of core fractions') 
+
+            call wrap_def_var(fid, 'binmass', NF90_DOUBLE, 0, dimids(1:0), massvar)
+            call wrap_put_att_text(fid, massvar,   'units', 'kg') 
+            call wrap_put_att_text(fid, massvar,   'long_name', 'mass of bin') 
+
+            write(LUNOPRT,*) "Defined all variables."
+
+            ! End the defintion phase of the netcdf file.      
+            call wrap_enddef(fid)
+
+                        
+            ! Write out the dimensions.
+            call wrap_put_var_realx(fid, cfvar, corefrac)
+            call wrap_put_var_realx(fid, massvar, (/ rmass(ibin) / 1e3_f /))
+            call wrap_put_var_realx(fid, lwvar, wave(:nlwbands) * 1e-2_f)
+            call wrap_put_var_realx(fid, swvar, wave(nlwbands+1:) * 1e-2_f)
+                          
+            start_text(1) = 1
+            count_text(1) = len('sectional                       ')
+            call wrap_put_vara_text(fid, omvar, start_text, count_text, (/ 'sectional                       ' /))
+            
+            call wrap_put_var_int(fid, ncfvar,   (/ NFRAC /))
+           
+            ! Iterate over a range of core fractions.
+            do ifrac = 1, NFRAC
+            
+              ! Really need to determine the volume here for core and shell and then
+              ! determine the respective radii,
+              
+              ! Determine the wet radius.
+!              call getwetr(carma, igroup, mie_rh(irh), r(ibin), rwet, rho(ibin), rhopwet, rc)
+!              if (rc < 0) call endrun('carma_CreateOpticsFile::wetr failed.')
+              
+              !   rcore = (fraccore * rhopart) / rhocore) ^ 1/3 * radius
+!              rcore = ((corefrac(ifrac) * carma%f_group(igroup)%f_rhopart / carma%f_group(igroup)%f_rhocore) ** (1._r8/3._r8)) * rwet 
+              volcore = corefrac(ifrac) * rmass(ibin) / rhocore
+              rcore(ifrac) = (3._f / 4._f * volcore / PI ) ** (1._f / 3._f)
+              voltotal = volcore + (1. - corefrac(ifrac)) * rmass(ibin) / rhopart
+              rtotal(ifrac) = (3._f / 4._f * voltotal / PI ) ** (1._f / 3._f)
+
+              ! Calculate at each wavelength.
+              do iwave = 1, NWAVE
+                
+                ! Using Mie code, calculate the optical properties: extinction coefficient,
+                ! single scattering albedo and asymmetry factor.
+                ! Assume the particle is homogeneous (no core).
+                !
+                ! NOTE: nmon, df, rmon and falpha are only used for fractal particles.
+                call mie(carma, &
+                         carma%f_group(igroup)%f_imiertn, &
+                         rtotal(ifrac), &
+                         carma%f_wave(iwave), &
+                         carma%f_group(igroup)%f_nmon(ibin), &
+                         carma%f_group(igroup)%f_df(ibin), &
+                         carma%f_group(igroup)%f_rmon, &
+                         carma%f_group(igroup)%f_falpha, &
+                         carma%f_group(igroup)%f_refidx(iwave), &
+                         rcore(ifrac), &
+                         carma%f_group(igroup)%f_refidx_core(iwave), &
+                         Qext, &
+                         Qsca, &
+                         asym, &
+                         rc)
+                if (rc < 0) call endrun('carma_CreateOpticsFile::mie failed.')
+    
+              
+                ! Calculate  the shortwave and longwave properties?
+                !
+                ! NOTE: miess is in cgs units, but the optics file needs to be in mks
+                ! units, so perform the necessary conversions.
+                if (iwave <= nlwbands) then
+              
+                  ! Longwave just needs absorption: abs_lw.
+                  abs_lw(ifrac, iwave) = (Qext - Qsca) * PI * (rtotal(ifrac) * 1e-2_f)**2 / (rmass(ibin) * 1e-3_f)
+                else
+               
+                  ! Shortwave needs extinction, single scattering albedo and asymmetry factor:
+                  ! ext_sw, ssa_sw and asm_sw.
+                  ext_sw(ifrac, iwave - nlwbands) = Qext * PI * ((rtotal(ifrac) * 1e-2_f)**2) / (rmass(ibin) * 1e-3_f)
+                  abs_sw(ifrac, iwave - nlwbands) = (Qext - Qsca) * PI * ((rtotal(ifrac) * 1e-2_f)**2) / (rmass(ibin) * 1e-3_f)
+                  asm_sw(ifrac, iwave - nlwbands) = asym
+                end if
+              end do
+            end do
+
+            call wrap_put_var_realx(fid, rtotvar, rtotal * 1e-2_f)
+            call wrap_put_var_realx(fid, rcorvar, rcore * 1e-2_f)
+
+            ! Write out the longwave fields.
+            ret = nf90_put_var (fid, abs_lw_var, abs_lw(:, :))
+            if (ret/=NF90_NOERR) then
+               write(iulog,*)'CARMA_CreateMixOpticsFile: error writing varid =', abs_lw_var
+               call handle_error (ret)
+            end if
+            
+            ! Write out the shortwave fields.
+            ret = nf90_put_var (fid, ext_sw_var, ext_sw(:, :))
+            if (ret/=NF90_NOERR) then
+               write(iulog,*)'CARMA_CreateMixOpticsFile: error writing varid =', ext_sw_var
+               call handle_error (ret)
+            end if
+            ret = nf90_put_var (fid, abs_sw_var, abs_sw(:, :))
+            if (ret/=NF90_NOERR) then
+               write(iulog,*)'CARMA_CreateMixOpticsFile: error writing varid =', abs_sw_var
+               call handle_error (ret)
+            end if
+            ret = nf90_put_var (fid, asm_sw_var, asm_sw(:, :))
+            if (ret/=NF90_NOERR) then
+               write(iulog,*)'CARMA_CreateMIxOpticsFile: error writing varid =', asm_sw_var
+               call handle_error (ret)
+            end if
+            
+            ! Close the file.
+            call wrap_close(fid)
+          end if  
+        end do
+      end if
+    end do
+    
+    return
+  end subroutine CARMA_CreateMixOpticsFile   
   
   
   !! This routine creates a file containing a reference temperature profile

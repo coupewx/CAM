@@ -1,0 +1,3 @@
+[submodule "src/chemistry/photolysis"]
+	path = src/chemistry/photolysis
+	url = git@github.com:coupewx/photolysis.git

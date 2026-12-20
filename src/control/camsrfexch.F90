@@ -61,6 +61,12 @@ module camsrfexch
      real(r8) :: sols(pcols)         ! 
      real(r8) :: solld(pcols)        !
      real(r8) :: solsd(pcols)        !
+     real(r8) :: uva(pcols)          ! UVA radiation (W m-2)
+     real(r8) :: uvb(pcols)          ! UVB radiation (W m-2)
+     real(r8) :: par(pcols)          ! photosynthetic active radiation (W m-2)
+     real(r8) :: ephyto1(pcols)      ! pytoplankton photoinhibition, Phaeo (Cullen, 1992)
+     real(r8) :: ephyto2(pcols)      ! pytoplankton photoinhibition, Proro (Cullen, 1992)
+     real(r8) :: ephyto3(pcols)      ! pytoplankton photoinhibition (Boucher, 1994)
      real(r8) :: thbot(pcols)        ! 
      real(r8) :: co2prog(pcols)      ! prognostic co2
      real(r8) :: co2diag(pcols)      ! diagnostic co2
@@ -337,6 +343,12 @@ CONTAINS
        cam_out(c)%sols(:)     = 0._r8
        cam_out(c)%solld(:)    = 0._r8
        cam_out(c)%solsd(:)    = 0._r8
+       cam_out(c)%uva(:)      = 0._r8
+       cam_out(c)%uvb(:)      = 0._r8
+       cam_out(c)%par(:)      = 0._r8
+       cam_out(c)%ephyto1(:)  = 0._r8
+       cam_out(c)%ephyto2(:)  = 0._r8
+       cam_out(c)%ephyto3(:)  = 0._r8
        cam_out(c)%thbot(:)    = 0._r8
        cam_out(c)%co2prog(:)  = 0._r8
        cam_out(c)%co2diag(:)  = 0._r8
@@ -461,6 +473,7 @@ subroutine cam_export(state,cam_out,pbuf)
    integer :: psl_idx
    integer :: prec_dp_idx, snow_dp_idx, prec_sh_idx, snow_sh_idx
    integer :: prec_sed_idx,snow_sed_idx,prec_pcw_idx,snow_pcw_idx
+   integer :: uva_idx, uvb_idx, par_idx, ephyto1_idx, ephyto2_idx, ephyto3_idx
 
    real(r8), pointer :: psl(:)
 
@@ -472,6 +485,13 @@ subroutine cam_export(state,cam_out,pbuf)
    real(r8), pointer :: snow_sed(:)                ! snow from ZM   convection
    real(r8), pointer :: prec_pcw(:)                ! total precipitation   from Hack convection
    real(r8), pointer :: snow_pcw(:)                ! snow from Hack   convection
+
+   real(r8), pointer :: uva(:)
+   real(r8), pointer :: uvb(:)
+   real(r8), pointer :: par(:)
+   real(r8), pointer :: ephyto1(:)
+   real(r8), pointer :: ephyto2(:)
+   real(r8), pointer :: ephyto3(:)
    !-----------------------------------------------------------------------
 
    lchnk = state%lchnk
@@ -513,6 +533,53 @@ subroutine cam_export(state,cam_out,pbuf)
    if (snow_pcw_idx > 0) then
      call pbuf_get_field(pbuf, snow_pcw_idx, snow_pcw)
    end if
+
+   uva_idx     = pbuf_get_index('TUV_UVA', errcode=i)
+   uvb_idx     = pbuf_get_index('TUV_UVB', errcode=i)
+   par_idx     = pbuf_get_index('TUV_PARE', errcode=i)
+   ephyto1_idx = pbuf_get_index('TUV_PHYTOPHAEO92', errcode=i)
+   ephyto2_idx = pbuf_get_index('TUV_PHYTOPRORO92', errcode=i)
+   ephyto3_idx = pbuf_get_index('TUV_PHYTO94', errcode=i)
+
+   if (uva_idx > 0) then
+     call pbuf_get_field(pbuf, uva_idx, uva)
+   end if
+   if (uvb_idx > 0) then
+     call pbuf_get_field(pbuf, uvb_idx, uvb)
+   end if
+   if (par_idx > 0) then
+     call pbuf_get_field(pbuf, par_idx, par)
+   end if
+   if (ephyto1_idx > 0) then
+     call pbuf_get_field(pbuf, ephyto1_idx, ephyto1)
+   end if
+   if (ephyto2_idx > 0) then
+     call pbuf_get_field(pbuf, ephyto2_idx, ephyto2)
+   end if
+   if (ephyto3_idx > 0) then
+     call pbuf_get_field(pbuf, ephyto3_idx, ephyto3)
+   end if
+
+   do i=1,ncol
+     if (uva_idx > 0) then
+       cam_out%uva(i)     = uva(i)
+     end if
+     if (uvb_idx > 0) then
+       cam_out%uvb(i)     = uvb(i)
+     end if
+     if (par_idx > 0) then
+       cam_out%par(i)     = par(i)
+     end if
+     if (ephyto1_idx > 0) then
+       cam_out%ephyto1(i) = ephyto1(i)
+     end if
+     if (ephyto2_idx > 0) then
+       cam_out%ephyto2(i) = ephyto2(i)
+     end if
+     if (ephyto3_idx > 0) then
+       cam_out%ephyto3(i) = ephyto3(i)
+     end if
+   end do
 
    do i=1,ncol
       cam_out%tbot(i)  = state%t(i,pver)

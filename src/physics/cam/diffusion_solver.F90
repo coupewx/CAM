@@ -69,6 +69,7 @@
   real(r8), private   :: rair                            ! Gas constant for dry air
 
   logical,  private   :: do_iss                          ! Use implicit turbulent surface stress computation
+  real(r8), private   :: dtk_limit                       ! Controls addition of dissipative heating term
 
   ! Parameters used for Turbulent Mountain Stress
 
@@ -86,7 +87,7 @@
   ! =============================================================================== !
 
   subroutine init_vdiff( kind, iulog_in, rair_in, cpair_in, gravit_in, do_iss_in, &
-                         am_correction_in, errstring )
+                         am_correction_in, dtk_limit_in, errstring )
 
     integer,              intent(in)  :: kind            ! Kind used for reals
     integer,              intent(in)  :: iulog_in        ! Unit number for log output.
@@ -95,6 +96,7 @@
     real(r8),             intent(in)  :: gravit_in       ! Input gravitational acceleration
     logical,              intent(in)  :: do_iss_in       ! Input ISS flag
     logical,              intent(in)  :: am_correction_in! for angular momentum conservation
+    real(r8),             intent(in)  :: dtk_limit_in    ! Input dtk heating limit
     character(128),       intent(out) :: errstring       ! Output status
     
     errstring = ''
@@ -109,6 +111,7 @@
     cpair  = cpair_in
     gravit = gravit_in
     do_iss = do_iss_in
+    dtk_limit = dtk_limit_in
     am_correction = am_correction_in
 
   end subroutine init_vdiff
@@ -368,6 +371,8 @@
     real(r8) :: kv_total(pcols,pver+1)
 
     logical  :: use_spcam
+    
+    real(r8) :: dtk_lim
 
     !--------------------------------
     ! Variables needed for WACCM-X
@@ -689,6 +694,17 @@
           do k = 1, pver
              do i = 1, ncol
                 dtk(i,k) = keg_in(i,k) - keg_out(i,k)
+                
+                ! CGB - For large perturbations cases (e.g. meteor impact), this
+                ! term can be very large in the mesosphere and is probably not
+                ! representative of the true physics where some of the energy may
+                ! generate additional gravity waves rather than going into heating.
+                !
+                ! Apply a limit on the maximum dissipative heating if requested.
+                if (dtk_limit .ge. 0._r8) then
+                  dtk_lim = dtk_limit * t(i,k) * cpairv(i,k)
+                  if (abs(dtk(i,k)) > dtk_lim) dtk(i,k) = sign(dtk_lim, dtk(i,k))
+                end if
                 dse(i,k) = dse(i,k) + dtk(i,k) ! + dkeblj(i,k)
              end do
           end do
@@ -699,6 +715,17 @@
           do k = 1, pver
              do i = 1, ncol
                 dtk(i,k) = ( tmpi1(i,k+1) + tmpi1(i,k) ) * p%rdel(i,k)
+
+                ! CGB - For large perturbations cases (e.g. meteor impact), this
+                ! term can be very large in the mesosphere and is probably not
+                ! representative of the true physics where some of the energy may
+                ! generate additional gravity waves rather than going into heating.
+                !
+                ! Apply a limit on the maximum dissipative heating if requested.
+                if (dtk_limit .ge. 0._r8) then
+                  dtk_lim = dtk_limit * t(i,k) * cpairv(i,k)
+                  if (abs(dtk(i,k)) > dtk_lim) dtk(i,k) = sign(dtk_lim, dtk(i,k))
+                end if
                 dse(i,k) = dse(i,k) + dtk(i,k)
              end do
           end do

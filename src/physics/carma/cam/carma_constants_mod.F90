@@ -59,6 +59,10 @@ module carma_constants_mod
   
   !! Define universal gas constant [ erg / deg_K / mole ]
   real(kind=f), parameter :: RGAS = r_universal * 1e7_f / 1000._f
+
+  !! A minimum vlaue for gas concentration that is used during
+  !! CARMASTATE_Create()
+  real(kind=f), parameter :: MINGAS = 1e-16_f
   
   !! Define number of seconds per the planet's day [ s / d ]
   real(kind=f), parameter :: SCDAY = SHR_CONST_CDAY
@@ -139,6 +143,21 @@ module carma_constants_mod
   !! Define molecular weight of water [ g / mole ]
   real(kind=f)            :: WTMOL_H2O
   
+  !! Define molecular weight of carbon dioxide [ g / mole ]
+  real(kind=f)            :: WTMOL_CO2
+  
+  !! Define molecular weight of sulfur dioxide [ g / mole ]
+  real(kind=f)            :: WTMOL_SO2  
+
+  !! Define molecular weight of ozone [ g / mole ]
+  real(kind=f)            :: WTMOL_O3  
+
+  !! Define molecular weight of hydroxl [ g / mole ]
+  real(kind=f)            :: WTMOL_OH  = 17._f
+
+  !! Define molecular weight of carbon [ g / mole ]
+  real(kind=f)            :: WTMOL_C  = 12._f
+
   !! Define gas constant for dry air [ erg / deg_K / mole ]
   real(kind=f)            :: R_AIR
   

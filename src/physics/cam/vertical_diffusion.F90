@@ -131,6 +131,7 @@ integer              :: taubljy_idx  = -1
 
 logical              :: diff_cnsrv_mass_check        ! do mass conservation check
 logical              :: do_iss                       ! switch for implicit turbulent surface stress
+real(r8)             :: dtk_limit = -1._r8           ! Limit on maximum dissipative heating term.
 logical              :: prog_modal_aero = .false.    ! set true if prognostic modal aerosols are present
 integer              :: pmam_ncnst = 0               ! number of prognostic modal aerosol constituents
 integer, allocatable :: pmam_cnst_idx(:)             ! constituent indices of prognostic modal aerosols
@@ -147,7 +148,7 @@ subroutine vd_readnl(nlfile)
 
   use namelist_utils,  only: find_group_name
   use units,           only: getunit, freeunit
-  use spmd_utils,      only: masterproc, masterprocid, mpi_logical, mpicom
+  use spmd_utils,      only: masterproc, masterprocid, mpi_logical, mpicom, mpir8
   use shr_log_mod,     only: errMsg => shr_log_errMsg
   use trb_mtn_stress_cam, only: trb_mtn_stress_readnl
   use beljaars_drag_cam, only: beljaars_drag_readnl
@@ -159,7 +160,7 @@ subroutine vd_readnl(nlfile)
   integer :: unitn, ierr
   character(len=*), parameter :: subname = 'vd_readnl'
 
-  namelist /vert_diff_nl/ diff_cnsrv_mass_check, do_iss
+  namelist /vert_diff_nl/ diff_cnsrv_mass_check, do_iss, dtk_limit
   !-----------------------------------------------------------------------------
 
   if (masterproc) then
@@ -180,6 +181,9 @@ subroutine vd_readnl(nlfile)
   if (ierr /= 0) call endrun(errMsg(__FILE__, __LINE__)//" mpi_bcast error")
   call mpi_bcast(do_iss,                1, mpi_logical, masterprocid, mpicom, ierr)
   if (ierr /= 0) call endrun(errMsg(__FILE__, __LINE__)//" mpi_bcast error")
+  call mpi_bcast(dtk_limit,             1, mpir8, masterprocid, mpicom, ierr)
+  if (ierr /= 0) call endrun(errMsg(__FILE__, __LINE__)//" mpi_bcast error")
+
 
   ! Get eddy_scheme setting from phys_control.
   call phys_getopts( eddy_scheme_out          =          eddy_scheme, &
@@ -419,7 +423,7 @@ subroutine vertical_diffusion_init(pbuf2d)
   ! Initialize diffusion solver module !
   ! ---------------------------------- !
 
-  call init_vdiff(r8, iulog, rair, cpair, gravit, do_iss, fv_am_correction, errstring)
+  call init_vdiff(r8, iulog, rair, cpair, gravit, do_iss, fv_am_correction, dtk_limit, errstring)
   call handle_errmsg(errstring, subname="init_vdiff")
 
   ! Use fieldlist_wet to select the fields which will be diffused using moist mixing ratios ( all by default )

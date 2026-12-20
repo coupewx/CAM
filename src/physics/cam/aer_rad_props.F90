@@ -16,6 +16,7 @@ use rad_constituents, only: rad_cnst_get_info, rad_cnst_get_aer_mmr, &
                             rad_cnst_get_aer_props
 use wv_saturation,    only: qsat
 use modal_aer_opt,    only: modal_aero_sw, modal_aero_lw
+use coreshell_aer_opt,only: coreshell_aero_sw, coreshell_aero_lw
 use cam_history,      only: fieldname_len, addfld, outfld, add_default, horiz_only
 use cam_history_support, only : fillvalue
 ! Placed here due to PGI bug.
@@ -173,6 +174,7 @@ subroutine aer_rad_props_sw(list_idx, state, pbuf,  nnite, idxnite, &
  
    integer  :: numaerosols     ! number of bulk aerosols in climate/diagnostic list
    integer  :: nmodes          ! number of aerosol modes in climate/diagnostic list
+   integer  :: nbins           ! number of aerosol bins in climate/diagnostic list
    integer  :: iaerosol        ! index into bulk aerosol list
 
    character(len=ot_length) :: opticstype       ! hygro or nonhygro
@@ -210,19 +212,24 @@ subroutine aer_rad_props_sw(list_idx, state, pbuf,  nnite, idxnite, &
    wrh(1:ncol,1:pver) = rhtrunc(1:ncol,1:pver) * nrh - krh(1:ncol,1:pver)       ! (-) weighting on left side values
 
    ! get number of bulk aerosols and number of modes in current list
-   call rad_cnst_get_info(list_idx, naero=numaerosols, nmodes=nmodes)
+   call rad_cnst_get_info(list_idx, naero=numaerosols, nmodes=nmodes, nbins=nbins)
 
-   ! Contributions from modal aerosols.
+   ! Contributions from modal and bin aerosols.
+   tau    (1:ncol,:,:) = 0._r8
+   tau_w  (1:ncol,:,:) = 0._r8
+   tau_w_g(1:ncol,:,:) = 0._r8
+   tau_w_f(1:ncol,:,:) = 0._r8
+   
    if (nmodes > 0) then
       call modal_aero_sw(list_idx, state, pbuf, nnite, idxnite, &
                          tau, tau_w, tau_w_g, tau_w_f)
-   else
-      tau    (1:ncol,:,:) = 0._r8
-      tau_w  (1:ncol,:,:) = 0._r8
-      tau_w_g(1:ncol,:,:) = 0._r8
-      tau_w_f(1:ncol,:,:) = 0._r8
    end if
-   
+
+   if (nbins > 0) then
+      call coreshell_aero_sw(list_idx, state, pbuf, nnite, idxnite, &
+                         tau, tau_w, tau_w_g, tau_w_f)
+   end if
+
    call tropopause_find(state, troplev)
 
    ! Contributions from bulk aerosols.
@@ -328,6 +335,7 @@ subroutine aer_rad_props_lw(list_idx, state, pbuf,  odap_aer)
    integer :: ncol        ! number of columns
    integer :: numaerosols ! number of bulk aerosols in climate/diagnostic list
    integer :: nmodes      ! number of aerosol modes in climate/diagnostic list
+   integer :: nbins       ! number of aerosol bins in climate/diagnostic list
    integer :: iaerosol    ! index into bulk aerosol list
    character(len=ot_length) :: opticstype       ! hygro or nonhygro
 
@@ -364,13 +372,17 @@ subroutine aer_rad_props_lw(list_idx, state, pbuf,  odap_aer)
    ncol = state%ncol
 
    ! get number of bulk aerosols and number of modes in current list
-   call rad_cnst_get_info(list_idx, naero=numaerosols, nmodes=nmodes)
+   call rad_cnst_get_info(list_idx, naero=numaerosols, nmodes=nmodes, nbins=nbins)
 
-   ! Contributions from modal aerosols.
+   ! Contributions from modal and sectional aerosols.
+   odap_aer = 0._r8
+
    if (nmodes > 0) then
       call modal_aero_lw(list_idx, state, pbuf, odap_aer)
-   else
-      odap_aer = 0._r8
+   end if
+
+   if (nbins > 0) then
+      call coreshell_aero_lw(list_idx, state, pbuf, odap_aer)
    end if
 
    ! Contributions from bulk aerosols.

@@ -29,12 +29,17 @@ module carma_flags_mod
   logical, public                :: carma_do_detrain  = .false.   ! If .true. then do detrain
   logical, public                :: carma_do_drydep   = .false.   ! If .true. then do dry deposition
   logical, public                :: carma_do_emission = .false.   ! If .true. then do emission
+  logical, public                :: carma_do_emit_part = .false.  ! If .true. then do emission for particles
+  logical, public                :: carma_do_emit_gas = .false.   ! If .true. then do emission for gases
+  logical, public                :: carma_do_emit_heat = .false.  ! If .true. then do emission for heat
   logical, public                :: carma_do_fixedinit= .false.   ! If .true. then do fixed initialization to a reference state
   logical, public                :: carma_hetchem_feedback= .false.! If .true. then CARMA sulfate surface area density used in heterogeneous chemistry
   logical, public                :: carma_rad_feedback= .false.   ! If .true. then CARMA sulfate mass mixing ratio & effective radius used in radiation
   logical, public                :: carma_do_explised = .false.   ! If .true. then do sedimentation with substepping
   logical, public                :: carma_do_incloud  = .false.   ! If .true. then do incloud particle calculations
   logical, public                :: carma_do_grow     = .false.   ! If .true. then do growth
+  logical, public                :: carma_do_grow_limit = .false.   ! If .true. then limit growth when negative gas is generated
+  logical, public                :: carma_do_oxid     = .false.   ! If .true. then do oxidation
   logical, public                :: carma_do_optics   = .false.   ! If .true. then do optical properties file
   logical, public                :: carma_do_partialinit= .false. ! If .true. then do initialization of coagulation to a reference state (requires fixedinit)
   logical, public                :: carma_do_pheat    = .false.   ! If .true. then do particle heating
@@ -46,7 +51,9 @@ module carma_flags_mod
   logical, public                :: carma_do_vtran    = .false.   ! If .true. then do vertical transport
   integer, public                :: carma_maxsubsteps = 1         ! Maximum number of time substeps allowed
   integer, public                :: carma_minsubsteps = 1         ! Minimum number of time substeps allowed
-  integer, public                :: carma_maxretries  = 8         ! Maximum number of time substeps allowed
+  integer, public                :: carma_maxretries  = 8         ! Maximum number of retries allowed
+  integer, public                :: carma_grow_limit_retries = 6  ! Number of retries after which growth limits will be imposed
+  real(r8), public               :: carma_grow_limit_scale = 0.9_r8  ! Base scale factor to use when limiting grow rates
   real(r8), public               :: carma_conmax      = 0.1_r8    ! Minumum relative concentration to consider in substep
   real(r8), public               :: carma_dgc_threshold  = 0.0_r8 ! When non-zero, the largest percentage change in gas concentration allowed per substep.
   real(r8), public               :: carma_ds_threshold  = 0.0_r8  ! When non-zero, the largest percentage change in gas saturation allowed per substep.
@@ -96,12 +103,17 @@ contains
       carma_do_detrain, &
       carma_do_drydep, &
       carma_do_emission, &
+      carma_do_emit_part, &
+      carma_do_emit_gas, &
+      carma_do_emit_heat, &
       carma_do_fixedinit, &
       carma_hetchem_feedback, &
       carma_rad_feedback, &
       carma_do_explised, &
       carma_do_incloud, &
       carma_do_grow, &
+      carma_do_grow_limit, &
+      carma_do_oxid, &
       carma_do_optics, &
       carma_do_partialinit, &
       carma_do_pheat, &
@@ -114,6 +126,8 @@ contains
       carma_maxsubsteps, &
       carma_minsubsteps, &
       carma_maxretries, &
+      carma_grow_limit_retries, &
+      carma_grow_limit_scale, &
       carma_model, &
       carma_reftfile, &
       carma_conmax, &
@@ -151,12 +165,17 @@ contains
     call mpibcast (carma_do_detrain,      1 ,mpilog, 0,mpicom)
     call mpibcast (carma_do_drydep,       1 ,mpilog, 0,mpicom)
     call mpibcast (carma_do_emission,     1 ,mpilog, 0,mpicom)
+    call mpibcast (carma_do_emit_part,    1 ,mpilog, 0,mpicom)
+    call mpibcast (carma_do_emit_gas,     1 ,mpilog, 0,mpicom)
+    call mpibcast (carma_do_emit_heat,    1 ,mpilog, 0,mpicom)
     call mpibcast (carma_do_fixedinit,    1 ,mpilog, 0,mpicom)
     call mpibcast (carma_hetchem_feedback,1 ,mpilog, 0,mpicom)
     call mpibcast (carma_rad_feedback,   1 ,mpilog, 0,mpicom)
     call mpibcast (carma_do_explised,     1 ,mpilog, 0,mpicom)
     call mpibcast (carma_do_incloud,      1 ,mpilog, 0,mpicom)
     call mpibcast (carma_do_grow,         1 ,mpilog, 0,mpicom)
+    call mpibcast (carma_do_grow_limit,   1 ,mpilog, 0,mpicom)
+    call mpibcast (carma_do_oxid,         1 ,mpilog, 0,mpicom)
     call mpibcast (carma_do_optics,       1 ,mpilog, 0,mpicom)
     call mpibcast (carma_do_partialinit,  1 ,mpilog, 0,mpicom)
     call mpibcast (carma_do_pheat,        1 ,mpilog, 0,mpicom)
@@ -169,6 +188,8 @@ contains
     call mpibcast (carma_maxsubsteps,     1 ,mpiint, 0,mpicom)
     call mpibcast (carma_minsubsteps,     1 ,mpiint, 0,mpicom)
     call mpibcast (carma_maxretries,      1 ,mpiint, 0,mpicom)
+    call mpibcast (carma_grow_limit_retries, 1 ,mpiint, 0,mpicom)
+    call mpibcast (carma_grow_limit_scale, 1 ,mpir8,  0,mpicom)
     call mpibcast (carma_conmax,          1 ,mpir8,  0,mpicom)
     call mpibcast (carma_dgc_threshold,   1 ,mpir8,  0,mpicom)
     call mpibcast (carma_ds_threshold,    1 ,mpir8,  0,mpicom)

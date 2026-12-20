@@ -13,7 +13,6 @@
       use spmd_utils,        only : masterproc
       use ppgrid,            only : pver
       use phys_control,      only : waccmx_is
-      use radxfr_cam,        only : do_tuv_photo
 
       implicit none
 
@@ -584,7 +583,7 @@
        real(r8), intent(inout) :: qrs(:,:)             ! sw heating rates
        real(r8), intent(out)   :: scco2(nlev)          ! co2 column concentration (molec/cm^2)
        logical,  intent(in)    :: do_diag
-       real(r8), intent(in)    :: actflx(:,:)          ! (nwave, pver)
+       real(r8), intent(in), optional    :: actflx(:,:)          ! (nwave, pver)
 
 !------------------------------------------------------------------------------
 !     ... local variables
@@ -721,7 +720,7 @@
 !         corrected for O2 and O3 absorption
 !------------------------------------------------------------------------------
       do wn = 1,nw                                  ! nw = 33 (nsrb_tot+nsrc_tot)
-        if (do_tuv_photo) then
+        if (present(actflx)) then
           fnorm(:,wn) = etfphot(wn)*actflx(wn,:)
         else
           fnorm(:,wn) = etfphot(wn)*trans_o2(:,wn)*trans_o3(:,wn)
@@ -913,7 +912,7 @@
 	real(r8), intent(out)   :: jo2_sht(nlev,branch) ! JO2, sec-1, <200nm
 	real(r8), intent(out)   :: jno_sht(nlev)        ! JNO, sec-1, SRB
 	real(r8), intent(out)   :: jsht(:,:)	        ! Additional J's
-  real(r8), intent(in)    :: actflx(:,:) ! (nwave, pver)
+  real(r8), intent(in), optional    :: actflx(:,:) ! (nwave, pver)
 
 !------------------------------------------------------------------------------
 !     ... local variables
@@ -1052,7 +1051,7 @@
 !         corrected for O2 and O3 absorption
 !------------------------------------------------------------------------------
       do wn = 1,nw                               ! nw = 33 (nsrb_tot+nsrc_tot)
-        if (do_tuv_photo) then
+        if (present(actflx)) then
           fnorm(:,wn) = etfphot(wn)*actflx(wn,:)
         else
           fnorm(:,wn) = etfphot(wn)*trans_o2(:,wn)*trans_o3(:,wn)

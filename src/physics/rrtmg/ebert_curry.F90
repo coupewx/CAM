@@ -302,8 +302,8 @@ subroutine ec_ice_optics_sw   (state, pbuf, ice_tau, ice_tau_w, ice_tau_w_g, ice
             ! Do not let single scatter albedo be 1.  Delta-eddington solution
             ! for non-conservative case has different analytic form from solution
             ! for conservative case, and raddedmx is written for non-conservative case.
-            ice_tau_w(ns,i,k) = ice_tau(ns,i,k) * min(tmp2i,.999999_r8)
-            g = ebarii + tmp3i
+            ice_tau_w(ns,i,k) = ice_tau(ns,i,k) * max(min(tmp2i,.999999_r8), 0.0_r8)
+            g = max(min(ebarii + tmp3i, 1.0_r8), -1.0_r8)
             ice_tau_w_g(ns,i,k) = ice_tau_w(ns,i,k) * g
             ice_tau_w_f(ns,i,k) = ice_tau_w(ns,i,k) * g * g
 

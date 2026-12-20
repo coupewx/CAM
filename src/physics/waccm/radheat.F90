@@ -20,7 +20,7 @@ module radheat
   use spmd_utils,    only: masterproc
   use ppgrid,        only: pcols, pver
   use physics_types, only: physics_state, physics_ptend, physics_ptend_init
-  use physconst,     only: gravit, cpairv
+  use physconst,     only: gravit, cpair, cpairv
   use perf_mod
   use cam_logfile,   only: iulog
 
@@ -42,7 +42,8 @@ module radheat
                                   !  = .true. uses prognostic constituents
                                   !  = .false. uses constituents from prescribed dataset waccm_forcing_file
   logical :: nlte_limit_co2 = .false. ! if true apply upper limit to co2 in the Formichev scheme 
-  
+  logical :: radheat_limit_dt = .false. ! limit the temperature change in a timestep to 1/2 of the total T 
+
 ! Private variables for merging heating rates
   real(r8):: qrs_wt(pver)             ! merge weight for cam solar heating
   real(r8):: qrl_wt(pver)             ! merge weight for cam long wave heating
@@ -87,7 +88,7 @@ contains
     integer :: unitn, ierr
     character(len=*), parameter :: subname = 'radheat_readnl'
 
-    namelist /radheat_nl/ nlte_use_mo, nlte_limit_co2
+    namelist /radheat_nl/ nlte_use_mo, nlte_limit_co2, radheat_limit_dt
 
     if (masterproc) then
        unitn = getunit()
@@ -106,6 +107,7 @@ contains
 
     call mpi_bcast (nlte_use_mo,    1, mpi_logical, masterprocid, mpicom, ierr)
     call mpi_bcast (nlte_limit_co2, 1, mpi_logical, masterprocid, mpicom, ierr)
+    call mpi_bcast (radheat_limit_dt, 1, mpi_logical, masterprocid, mpicom, ierr)
 
     ! Have waccm_forcing read its namelist as well.
     call waccm_forcing_readnl(nlfile)
@@ -282,6 +284,7 @@ contains
     
     use physics_buffer, only : physics_buffer_desc
     use tidal_diag,        only: get_tidal_coeffs
+    use time_manager,      only: get_step_size
 
 ! Arguments
     type(physics_state), intent(in)  :: state             ! Physics state variables
@@ -301,12 +304,14 @@ contains
     integer  :: i, k
     integer  :: ncol                                ! number of atmospheric columns
     integer  :: lchnk                               ! chunk identifier
+    integer  :: dtime                               ! timestep size (sec)
     real(r8) :: qrl_mrg(pcols,pver)                 ! merged LW heating
     real(r8) :: qrl_mlt(pcols,pver)                 ! M/LT longwave heating rates
     real(r8) :: qrs_mrg(pcols,pver)                 ! merged SW heating
     real(r8) :: qrs_mlt(pcols,pver)                 ! M/LT solar heating rates
     real(r8) :: qout(pcols,pver)                    ! temp for outfld call
     real(r8) :: dcoef(6)                            ! for tidal component of heating
+    real(r8) :: hr_lim                              ! Heating rate limit for large perturbation runs.
 
 !-----------------------------------------------------------------------
 
@@ -357,6 +362,28 @@ contains
 
     ptend%s(:ncol,:) = qrs_mrg(:ncol,:) + qrl_mrg(:ncol,:)
 
+    ! Limit heating rate so that dT can only be half the total T at the end
+    ! of the timestep. This prevents it from driving the temperature negative in one
+    ! time step during large perturbation experiments.
+    !
+    ! NOTE: It isn't clear if this is still necessary after the RRTMG fixes;
+    ! however, if this is kept it should be namelist controlled. It should also
+    ! be added to the radheat for CAM for consistency.
+    if (radheat_limit_dt) then
+      dtime = get_step_size()
+
+      do k = 1, pver
+        do i = 1, ncol
+          !hr_lim = state%t(i,k) * cpair / dtime / 3._r8
+          ! try to stablize... --shixiongh
+          hr_lim = state%t(i,k) * cpair / dtime / 4._r8
+          if (abs(ptend%s(i,k)) > hr_lim) ptend%s(i,k) = sign(hr_lim, ptend%s(i,k))
+!          hr_lim = state%t(i,k) + ptend%s(i,k)*dt/1004._r8
+!          if (hr_lim < 0._r8) ptend%s(i,k) = (-1._r8 * state%t(i,k)) / (dt/cpairv_loc(i,k,state%lchnk))
+        end do
+      end do
+    end if
+    
     net_flx = 0._r8
     do k = 1, pver
        do i = 1, ncol

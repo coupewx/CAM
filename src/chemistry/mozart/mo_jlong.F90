@@ -13,7 +13,6 @@
       use mpishorthand,     only : mpicom,mpiint,mpir8, mpilog, mpir4
 #endif
       use spmd_utils,       only : masterproc
-      use radxfr_cam,       only : do_tuv_photo
 
       implicit none
 
@@ -572,7 +571,7 @@
       real(r8), intent(in)     :: mw(nlev)           ! atms molecular weight
       real(r8), intent(in)     :: cparg(nlev)        ! specific heat capacity
       real(r8), intent(inout)  :: qrl_col(:,:)	     ! heating rates
-      real(r8), intent(in)     :: actflx(:,:)        ! (nwave, pver)
+      real(r8), intent(in), optional     :: actflx(:,:)        ! (nwave, pver)
 
 
 !----------------------------------------------------------------------
@@ -606,7 +605,7 @@
 !----------------------------------------------------------------------
 !        ... interpolate table rsf to model variables
 !----------------------------------------------------------------------
-      if (do_tuv_photo) then
+      if (present(actflx)) then
         do k = 1,kbot
            rsf(:nw,k) = etfphot(:) * wlintv(:) * actflx(begw:endw,nlev-k+1) 
         end do
@@ -708,7 +707,7 @@ level_loop_1 : &
       real(r8), intent(in)     :: colo3_in(nlev)     ! o3 column density (molecules/cm^3)
       real(r8), intent(out)    :: j_long(:,:)	       ! photo rates (1/s)
 
-      real(r8), intent(in)     :: actflx(:,:)        ! (nwave, pver)
+      real(r8), intent(in), optional     :: actflx(:,:)        ! (nwave, pver)
 
 !----------------------------------------------------------------------
 !  	... local variables
@@ -739,7 +738,7 @@ level_loop_1 : &
 !----------------------------------------------------------------------
 !        ... interpolate table rsf to model variables
 !----------------------------------------------------------------------
-      if (do_tuv_photo) then
+      if (present(actflx)) then
         do k = 1,nlev
            rsf(:nw,k) = etfphot(:) * wlintv(:) * actflx(begw:endw,nlev-k+1) 
         end do

@@ -4,7 +4,7 @@
 !
 ! !INTERFACE:
 
-subroutine uv3s_update(grid, dua, u3s, dva, v3s, dt5, &
+subroutine uv3s_update(grid, dua, u3s, fu3s, dva, v3s, fv3s, dt5, &
                        am_geom_crrct)
 
 ! !USES:
@@ -34,6 +34,10 @@ subroutine uv3s_update(grid, dua, u3s, dva, v3s, dt5, &
                                      grid%km)          ! U-Wind on D Grid
       real(r8), intent(inout) :: v3s(grid%ifirstxy:grid%ilastxy,grid%jfirstxy:grid%jlastxy, &
                                      grid%km)          ! V-Wind on D Grid
+      real(r8), intent(inout) :: fu3s(grid%ifirstxy:grid%ilastxy,grid%jfirstxy:grid%jlastxy, &
+                                     grid%km)          ! U-Wind tendency on D Grid
+      real(r8), intent(inout) :: fv3s(grid%ifirstxy:grid%ilastxy,grid%jfirstxy:grid%jlastxy, &
+                                     grid%km)          ! V-Wind tendency on D Grid
 
 ! !DESCRIPTION:
 !
@@ -66,8 +70,6 @@ subroutine uv3s_update(grid, dua, u3s, dva, v3s, dt5, &
    real(r8) :: tmp
    real(r8) :: u3s_tmp (grid%ifirstxy:grid%ilastxy,grid%km)
    real(r8) :: v3s_tmp (grid%ifirstxy:grid%ilastxy,grid%km)
-   real(r8) :: fu3s    (grid%ifirstxy:grid%ilastxy,grid%jfirstxy:grid%jlastxy,grid%km)
-   real(r8) :: fv3s    (grid%ifirstxy:grid%ilastxy,grid%jfirstxy:grid%jlastxy,grid%km)
    real(r8) :: fu3s_tmp(grid%ifirstxy:grid%ilastxy,grid%km)
    real(r8) :: fv3s_tmp(grid%ifirstxy:grid%ilastxy,grid%km)
 

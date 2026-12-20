@@ -24,30 +24,34 @@ public :: &
 
 integer  :: nlvdry  ! number of layers from top of model to apply the adjustment
 integer  :: niter   ! number of iterations for convergence
+logical  :: mixall  ! mix all constituents?
 
 !===============================================================================
 contains
 !===============================================================================
 
-subroutine dadadj_initial(nlvdry_in, niter_in)
+subroutine dadadj_initial(nlvdry_in, niter_in, mixall_in)
 
    integer,  intent(in) :: nlvdry_in
    integer,  intent(in) :: niter_in
+   logical,  intent(in) :: mixall_in
 
    nlvdry = nlvdry_in
    niter = niter_in
+   mixall = mixall_in
 
 end subroutine dadadj_initial
 
 !===============================================================================
 
 subroutine dadadj_calc( &
-   ncol, pmid, pint, pdel, cappav, t, &
-   q, dadpdf, icol_err)
+   ncol, ncnst, pmid, pint, pdel, cappav, t, &
+   q, u, v, dadpdf, icol_err)
 
    ! Arguments
 
    integer, intent(in) :: ncol                ! number of atmospheric columns
+   integer, intent(in) :: ncnst               ! number of constituents
 
    real(r8), intent(in) :: pmid(:,:)   ! pressure at model levels
    real(r8), intent(in) :: pint(:,:)   ! pressure at model interfaces
@@ -55,7 +59,9 @@ subroutine dadadj_calc( &
    real(r8), intent(in) :: cappav(:,:) ! variable Kappa
 
    real(r8), intent(inout) :: t(:,:)   ! temperature (K)
-   real(r8), intent(inout) :: q(:,:)   ! specific humidity
+   real(r8), intent(inout) :: q(:,:,:) ! constituents to be mixed, note: specific humidity is constituent #1
+   real(r8), intent(inout) :: u(:,:)   ! zonal wind (m/s)
+   real(r8), intent(inout) :: v(:,:)   ! meridional wind (m/s)
    
    real(r8), intent(out) :: dadpdf(:,:)  ! PDF of where adjustments happened
 
@@ -63,8 +69,9 @@ subroutine dadadj_calc( &
 
    !---------------------------Local workspace-----------------------------
 
-   integer :: i,k             ! longitude, level indices
+   integer :: i,k,m             ! longitude, level indices
    integer :: jiter           ! iteration index
+   integer :: lastcnst        ! last constituent index to be mixed
 
    real(r8), allocatable :: c1dad(:) ! intermediate constant
    real(r8), allocatable :: c2dad(:) ! intermediate constant
@@ -77,6 +84,8 @@ subroutine dadadj_calc( &
    real(r8) :: zepsdp    ! zeps*delta-p
    real(r8) :: zgamma    ! intermediate constant
    real(r8) :: qave      ! mean q between levels
+   real(r8) :: uave      ! mean u between levels
+   real(r8) :: vave      ! mean v between levels
    real(r8) :: cappa     ! Kappa at level intefaces
 
    logical :: ilconv          ! .TRUE. ==> convergence was attained
@@ -88,6 +97,13 @@ subroutine dadadj_calc( &
    zeps = 2.0e-5_r8           ! set convergence criteria
 
    allocate(c1dad(nlvdry), c2dad(nlvdry), c3dad(nlvdry), c4dad(nlvdry))
+
+   ! Mix all the constiuents or just water vapor?
+   if (mixall) then
+     lastcnst = ncnst
+   else
+     lastcnst = 1
+   end if
 
    ! Find gridpoints with unstable stratification
 
@@ -141,9 +157,33 @@ subroutine dadadj_calc( &
                   ilconv = .false.
                   t(i,k+1) = t(i,k)*c3dad(k) + t(i,k+1)*c4dad(k)
                   t(i,k) = c2dad(k)*t(i,k+1)
-                  qave = (pdel(i,k+1)*q(i,k+1) + pdel(i,k)*q(i,k))/(pdel(i,k+1)+ pdel(i,k))
-                  q(i,k+1) = qave
-                  q(i,k) = qave
+
+                  ! Mix u and v too, proportional to mass.
+                  !
+                  ! NOTE: Could add dissipative heating term from the mixing of u
+                  ! and v.
+                  uave = (pdel(i,k+1)*u(i,k+1) + pdel(i,k)*u(i,k)) / (pdel(i,k+1) + pdel(i,k))
+                  vave = (pdel(i,k+1)*v(i,k+1) + pdel(i,k)*v(i,k)) / (pdel(i,k+1) + pdel(i,k))
+
+! Ignore for now
+!                  oenergy = 0.5_r8 / gravit * (pdel(i,k+1) * (u(i,k+1)**2 + v(i,k+1)**2) + pdel(i,k) * (u(i,k)**2 + v(i,k)**2))
+!                  nenergy = 0.5_r8 / gravit * (pdel(i,k+1) + pdel(i,k)) * (uave**2 + vave**2)
+!                  denergy = nenergy - oenergy
+! Need cpair term?                  
+!                 t(i,k+1) = t(i,k+1) - denergy / 2._r8
+!                 t(i,k)   = t(i,k)   - denergy / 2._r8
+                  
+                  u(i,k+1) = uave
+                  u(i,k)   = uave
+                  v(i,k+1) = vave
+                  v(i,k)   = vave
+
+                  ! Mix tracers
+                  do m = 1, lastcnst
+                    qave = (pdel(i,k+1)*q(i,k+1,m) + pdel(i,k)*q(i,k,m))/(pdel(i,k+1)+ pdel(i,k))
+                    q(i,k+1,m) = qave
+                    q(i,k,m) = qave
+                  end do
                end if
 
             end do

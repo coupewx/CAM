@@ -115,15 +115,18 @@ OPTIONS
      -aquaplanet        Switch on aqua-planet mode.
      -build_chem_proc   Switch forces the build of the chemistry preprocessor (primarily for testing).
      -carma <name>      Build CAM with specified CARMA microphysics model
-                        [ none | bc_strat | cirrus | cirrus_dust | dust | meteor_impact |
-                          meteor_smoke | mixed_sulfate | pmc | pmc_sulfate | sea_salt | sulfate | tholin |
+                        [ none | bc_strat | cirrus | cirrus_dust | dust | 
+                          meteor_impact | meteor_impact_all |
+                          meteor_smoke | mixed_sulfate | 
+                          nw_targets | nw_targets_oc | nw_ur | nw_ur_oc |
+                          pmc | pmc_sulfate | sea_salt | sulfate | tholin |
                           test_detrain | test_growth | test_passive | test_radiative | test_swelling |
                           test_tracers, test_tracers2].
                         Default: none.
      -chem <name>       Build CAM with specified prognostic chemistry package
                         [ trop_mam3 | trop_mam4 | trop_mam7 | trop_mozart | trop_strat_mam4_vbs | trop_strat_mam4_vbsext | 
-                          waccm_ma | waccm_mad | waccm_mad_mam4 | waccm_ma_mam4 | 
-                          waccm_ma_sulfur | waccm_sc | waccm_sc_mam4 | waccm_tsmlt_mam4 | 
+                          waccm_ma | waccm_ma_impl | waccm_mad | waccm_mad_mam4 | waccm_ma_mam4 | 
+                          waccm_ma_sulfur | waccm_ma_sulfur_impl | waccm_sc | waccm_sc_mam4 | waccm_tsmlt_mam4 | 
                           terminator | none ].
                         Default: trop_mam4 for cam6 and trop_mam3 for cam5.
      -[no]clubb_sgs     Switch on [off] CLUBB_SGS.  Default: on for cam6, otherwise off.
@@ -1452,10 +1455,25 @@ elsif ($carma_pkg eq 'dust') {
 elsif ($carma_pkg eq 'meteor_impact') {
     $carma_nadv = 42;
 }
+elsif ($carma_pkg eq 'meteor_impact_all') {
+    $carma_nadv = 84;
+}
 elsif ($carma_pkg eq 'meteor_smoke') {
     $carma_nadv = 28;
 }
 elsif ($carma_pkg eq 'mixed_sulfate') {
+    $carma_nadv = 84;
+}
+elsif ($carma_pkg eq 'nw_targets') {
+    $carma_nadv = 21;
+}
+elsif ($carma_pkg eq 'nw_targets_oc') {
+    $carma_nadv = 84;
+}
+elsif ($carma_pkg eq 'nw_ur') {
+    $carma_nadv = 21;
+}
+elsif ($carma_pkg eq 'nw_ur_oc') {
     $carma_nadv = 84;
 }
 elsif ($carma_pkg eq 'pmc') {

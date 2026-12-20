@@ -19,6 +19,7 @@ module mo_chm_diags
   public :: het_diags
 
   integer :: id_n,id_no,id_no2,id_no3,id_n2o5,id_hno3,id_ho2no2,id_clono2,id_brono2
+  integer :: id_n2o4, id_hono
   integer :: id_cl,id_clo,id_hocl,id_cl2,id_cl2o2,id_oclo,id_hcl,id_brcl
   integer :: id_ccl4,id_cfc11,id_cfc113,id_ch3ccl3,id_cfc12,id_ch3cl,id_hcfc22,id_cf3br,id_cf2clbr
   integer :: id_cfc114,id_cfc115,id_hcfc141b,id_hcfc142b,id_h1202,id_h2402,id_ch2br2,id_chbr3
@@ -34,7 +35,7 @@ module mo_chm_diags
 
   logical :: has_jeuvs, has_jno_i, has_jno
 
-  integer :: nox_species(3),  noy_species(26)
+  integer :: nox_species(3),  noy_species(28)
   integer :: clox_species(6), cloy_species(9), tcly_species(21)
   integer :: brox_species(4), broy_species(6), tbry_species(13)
   integer :: foy_species(4),  tfy_species(16)
@@ -114,7 +115,9 @@ contains
     id_no      = get_spc_ndx( 'NO' )
     id_no2     = get_spc_ndx( 'NO2' )
     id_no3     = get_spc_ndx( 'NO3' )
+    id_n2o4    = get_spc_ndx( 'N2O4' )
     id_n2o5    = get_spc_ndx( 'N2O5' )
+    id_hono    = get_spc_ndx( 'HONO' )
     id_n2o     = get_spc_ndx( 'N2O' )
     id_hno3    = get_spc_ndx( 'HNO3' )
     id_ho2no2  = get_spc_ndx( 'HO2NO2' )
@@ -240,7 +243,8 @@ contains
     noy_species = (/ id_n, id_no, id_no2, id_no3, id_n2o5, id_hno3, id_ho2no2, id_clono2, &
                      id_brono2, id_pan, id_onit, id_mpan, id_isopno3, id_onitr, id_nh4no3, &
                      id_honitr, id_alknit, id_isopnita, id_isopnitb, id_isopnooh, id_nc4ch2oh, &
-                     id_nc4cho, id_noa, id_nterpooh, id_pbznit, id_terpnit /)
+                     id_nc4cho, id_noa, id_nterpooh, id_pbznit, id_terpnit, id_n2o4, &
+                     id_hono /)
 !... HOX species
     hox_species = (/ id_h, id_oh, id_ho2, id_h2o2 /)
 
@@ -570,7 +574,7 @@ contains
        endif
 
 !... counting chlorine and bromines, etc... (and total H2 species)
-       if ( m == id_ch4 .or. m == id_n2o5 .or. m == id_cfc12 .or. m == id_cl2 .or. m == id_cl2o2 .or. m==id_h2o2  ) then
+       if ( m == id_ch4 .or. m == id_n2o4 .or. m == id_n2o5 .or. m == id_cfc12 .or. m == id_cl2 .or. m == id_cl2o2 .or. m==id_h2o2  ) then
           wgt = 2._r8
        elseif (m == id_cfc114 .or. m == id_hcfc141b .or. m == id_h1202 .or. m == id_h2402 .or. m == id_ch2br2 ) then
           wgt = 2._r8
@@ -868,7 +872,7 @@ contains
           if ( any(noy_species == m ) ) then
              noy_wk(:ncol) = noy_wk(:ncol) + wrk_wd(:ncol)*N_molwgt/adv_mass(m)
           endif
-          if ( m == id_n2o5 ) then  ! 2 NOy molecules in N2O5
+          if ( m == id_n2o5 .or. m == id_n2o4 ) then  ! 2 NOy molecules in N2O5
              noy_wk(:ncol) = noy_wk(:ncol) + wrk_wd(:ncol)*N_molwgt/adv_mass(m)
           endif
           if ( any(sox_species == m ) ) then

@@ -4617,8 +4617,8 @@ SUBROUTINE ientropy (rcall,icol,lchnk,s,p,qt,T,qst,Tfg)
 
   T = Tfg                  ! Better first guess based on Tprofile from conv.
 
-  a = Tfg-10    !low bracket
-  b = Tfg+10    !high bracket
+  a = Tfg-10                    !low bracket
+  b = Tfg+10                    !high bracket
 
   fa = entropy(a, p, qt) - s
   fb = entropy(b, p, qt) - s

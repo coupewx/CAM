@@ -459,6 +459,19 @@ default.
 Default: 15
 </entry>
 
+<entry id="dadadj_mixall" type="logical"  category="dry_conv_adj"
+       group="dadadj_nl" valid_values="" >
+A flag to indicate whether to just mix water vapor (FALSE) or to mix all
+constituents (TRUE) when doing an adjustment.
+Default: FALSE
+</entry>
+
+<entry id="dadadj_mixuv" type="logical"  category="dry_conv_adj"
+       group="dadadj_nl" valid_values="" >
+A flag to indicate whether to mix u and v (TRUE) when doing an adjustment.
+Default: FALSE
+</entry>
+
 <!-- Dynamics: Finite Volume -->
 
 <entry id="fv_nsplit" type="integer"  category="dyn_fv"
@@ -604,6 +617,21 @@ written to the log file at each time step.  Also enables calculation of
 fields written to history file which are used in conjuction with those
 enabled by do_circulation_diags for detailed analysis.
 Default: .false.
+</entry>
+
+i<entry id="fv_substep_uv" type="logical"  category="dyn_fv"
+       group="dyn_fv_inparm" valid_values="" >
+Should the u and v tendencies from physics be applied during
+the dynamically substeps (true) or all at once prior dynamics
+(false)?
+Default: False
+</entry>
+
+<entry id="fv_substep_t" type="logical"  category="dyn_fv"
+       group="dyn_fv_inparm" valid_values="" >
+Should the temperature tendency from physics be applied during
+vertical remapping (true) or all at once prior dynamics (false)?
+Default: False
 </entry>
 
 <entry id="fv_high_altitude" type="logical"  category="dyn_fv"
@@ -3093,6 +3121,14 @@ diffusion solver routine.
 Default: set by build-namelist
 </entry>
 
+<entry id="dtk_limit" type="real" category="pbl"
+       group="vert_diff_nl" valid_values="" >
+Limit on the size of the heating term from kinetic energy dissipation as a fraction
+of the energy of the current temperature (Cp*T). A negative value means that no limit
+will be applied.
+Default: -1
+</entry>
+
 <entry id="unicon_offline_dat_out" type="logical"  category="diagnostics"
        group="unicon_nl" valid_values="" >
 Produce output for the offline unicon driver.
@@ -3348,7 +3384,27 @@ Default: FALSE
 
 <entry id="carma_do_emission" type="logical" category="carma"
        group="carma_nl" valid_values="" >
+Flag indicating that the emission is enabled for CARMA.
+Default: FALSE
+</entry>
+
+<entry id="carma_do_emit_part" type="logical" category="carma"
+       group="carma_nl" valid_values="" >
 Flag indicating that the emission of particles is enabled for
+CARMA.
+Default: FALSE
+</entry>
+
+<entry id="carma_do_emit_gas" type="logical" category="carma"
+       group="carma_nl" valid_values="" >
+Flag indicating that the emission of gases is enabled for
+CARMA.
+Default: FALSE
+</entry>
+
+<entry id="carma_do_emit_heat" type="logical" category="carma"
+       group="carma_nl" valid_values="" >
+Flag indicating that the emission of heat is enabled for
 CARMA.
 Default: FALSE
 </entry>
@@ -3384,6 +3440,13 @@ Default: FALSE
 <entry id="carma_do_grow" type="logical" category="carma"
        group="carma_nl" valid_values="" >
 Flag indicating that the condensational growth process is enabled for
+CARMA particles.
+Default: FALSE
+</entry>
+
+<entry id="carma_do_oxid" type="logical" category="carma"
+       group="carma_nl" valid_values="" >
+Flag indicating that the oxidation process is enabled for
 CARMA particles.
 Default: FALSE
 </entry>
@@ -3484,6 +3547,34 @@ for the amount of substepping was insufficient.
 Default: 8
 </entry>
 
+
+<entry id="carma_do_grow_limit" type="logical" category="carma"
+       group="carma_nl" valid_values="" >
+Flag indicating whether CARMA should limit growth after a certain number
+of retries when negative gas concentrations have been generated to help
+the model converge. This is intended to help the aerosols survive 
+large perturbation experiments.
+Default: FALSE
+</entry>
+
+<entry id="carma_grow_limit_retries" type="integer" category="carma"
+       group="carma_nl" valid_values="" >
+Specifies the number of retries after which growth rates are limited
+if negative gas concentrations are being generated. For each retry
+at this limit and beyond, the dmdt values for this gas are multiplied
+by carma_retries_grow_scale^(retries - carma_retries_grow_limit + 1). This may
+help the model continue in conditions with large perturbations.
+Default: 6
+</entry>
+
+<entry id="carma_grow_limit_scale" type="real" category="carma"
+       group="carma_nl" valid_values="" >
+Scaling factor for for limiting growth after carma_retries_grow_limit
+has been reached when negative gas concentrations are being generated.
+Should be less than 1.
+Default: 0.9
+</entry>
+
 <entry id="carma_maxsubsteps" type="integer" category="carma"
        group="carma_nl" valid_values="" >
 Specifies the maximum number of substeps that could be used for the
@@ -3530,7 +3621,7 @@ for sub-grid scale in-cloud saturation.
 Default: 1.0
 </entry>
 
-<!-- CARMA model - meteor impact -->
+<!-- CARMA model - meteor impact and nuclear war-->
 
 <entry id="carma_emis_dust" type="real" category="carma_model"
        group="carma_model_nl" valid_values="" >
@@ -3542,6 +3633,181 @@ Default: 0. (kg)
        group="carma_model_nl" valid_values="" >
 Global mass of dust emission for the event.
 Default: 0. (kg)
+</entry>
+
+<entry id="carma_emis_fire_trop_frac" type="real" category="carma_model"
+       group="carma_model_nl" valid_values="" >
+Indicates the fraction of the fire emission (soot, h2o, and co2) that is
+placed around the tropopause. The remainder is placed near the surface.
+Default: 0.5 (fraction)
+</entry>
+
+<entry id="carma_emis_fine_trop_frac" type="real" category="carma_model"
+       group="carma_model_nl" valid_values="" >
+Indicates the fraction of the fine fire emission (soot, h2o, and co2) that is
+placed around the tropopause. The remainder is placed near the surface.
+Default: 0.5 (fraction)
+</entry>
+
+<entry id="carma_emis_coarse_trop_frac" type="real" category="carma_model"
+       group="carma_model_nl" valid_values="" >
+Indicates the fraction of the coarse fire emission (soot) that is
+placed around the tropopause. The remainder is placed near the surface.
+Default: 0.5 (fraction)
+</entry>
+
+<entry id="carma_emis_fire_fine_frac" type="real" category="carma_model"
+       group="carma_model_nl" valid_values="" >
+Indicates the fraction of the soot fire emission that is fine soot versus that
+which is coarse soot.
+Default: 0.5 (fraction)
+</entry>
+
+<entry id="carma_emis_fire_land_only" type="logical" category="carma_model"
+       group="carma_model_nl" valid_values="" >
+When true, indicates that emissions from fires should only occur over land
+areas.
+Default: .false.
+</entry>
+
+<entry id="carma_emis_fire_veg_scale" type="logical" category="carma_model"
+       group="carma_model_nl" valid_values="" >
+When true, indicates that emissions from fires are scaled by amount of
+vegetation.
+Default: .false.
+</entry>
+
+<entry id="carma_emis_h2o_splash" type="real" category="carma_model"
+       group="carma_model_nl" valid_values="" >
+Global mass of water vapor emission from splashed sea water or
+degassed water from impact debris for the event.
+Default: 0. (kg)
+</entry>
+
+<entry id="carma_emis_h2o_fire" type="real" category="carma_model"
+       group="carma_model_nl" valid_values="" >
+Global mass of water vapor emission from fires for the event.
+Default: 0. (kg)
+</entry>
+
+<entry id="carma_emis_h2o_impact" type="real" category="carma_model"
+       group="carma_model_nl" valid_values="" >
+Global mass of water vapor emission from the vaporized from the impact site,
+vaporized sea water, and vaporized impactor for the event.
+Default: 0. (kg)
+</entry>
+
+<entry id="carma_emis_co2_splash" type="real" category="carma_model"
+       group="carma_model_nl" valid_values="" >
+Global mass of carbon dioxide emission from splashed sea water or
+degassed water from impact debris for the event.
+Default: 0. (kg)
+</entry>
+
+<entry id="carma_emis_co2_fire" type="real" category="carma_model"
+       group="carma_model_nl" valid_values="" >
+Global mass of carbon dioxide emission from fires for the event.
+Default: 0. (kg)
+</entry>
+
+<entry id="carma_emis_co2_impact" type="real" category="carma_model"
+       group="carma_model_nl" valid_values="" >
+Global mass of carbon dioxide emission from the vaporized from the impact site,
+vaporized sea water, and vaporized impactor for the event.
+Default: 0. (kg)
+</entry>
+
+<entry id="carma_emis_so2_splash" type="real" category="carma_model"
+       group="carma_model_nl" valid_values="" >
+Global mass of sulfur dioxide emission from splashed sea water or
+degassed water from impact debris for the event.
+Default: 0. (kg)
+</entry>
+
+<entry id="carma_emis_so2_fire" type="real" category="carma_model"
+       group="carma_model_nl" valid_values="" >
+Global mass of sulfur dioxide emission from fires for the event.
+Default: 0. (kg)
+</entry>
+
+<entry id="carma_emis_so2_impact" type="real" category="carma_model"
+       group="carma_model_nl" valid_values="" >
+Global mass of sulfur dioxide emission from the vaporized from the impact site,
+vaporized sea water, and vaporized impactor for the event.
+Default: 0. (kg)
+</entry>
+
+<entry id="carma_emis_hbr_splash" type="real" category="carma_model"
+       group="carma_model_nl" valid_values="" >
+Global mass of hydrobromic acid emission from splashed sea water or
+degassed water from impact debris for the event.
+Default: 0. (kg)
+</entry>
+
+<entry id="carma_emis_hbr_fire" type="real" category="carma_model"
+       group="carma_model_nl" valid_values="" >
+Global mass of hydrobromic acid emission from fires for the event.
+Default: 0. (kg)
+</entry>
+
+<entry id="carma_emis_hbr_impact" type="real" category="carma_model"
+       group="carma_model_nl" valid_values="" >
+Global mass of hydrobromic acid emission from the vaporized from the impact site,
+vaporized sea water, and vaporized impactor for the event.
+Default: 0. (kg)
+</entry>
+
+<entry id="carma_emis_hcl_splash" type="real" category="carma_model"
+       group="carma_model_nl" valid_values="" >
+Global mass of hydrochloric acid emission from splashed sea water or
+degassed water from impact debris for the event.
+Default: 0. (kg)
+</entry>
+
+<entry id="carma_emis_hcl_fire" type="real" category="carma_model"
+       group="carma_model_nl" valid_values="" >
+Global mass of hydrochloric acid emission from fires for the event.
+Default: 0. (kg)
+</entry>
+
+<entry id="carma_emis_hcl_impact" type="real" category="carma_model"
+       group="carma_model_nl" valid_values="" >
+Global mass of hydrochloric acid emission from the vaporized from the impact site,
+vaporized sea water, and vaporized impactor for the event.
+Default: 0. (kg)
+</entry>
+
+<entry id="carma_emis_no_splash" type="real" category="carma_model"
+       group="carma_model_nl" valid_values="" >
+Global mass of nitric oxide emission from splashed sea water or
+degassed water from impact debris for the event.
+Default: 0. (kg)
+</entry>
+
+<entry id="carma_emis_no_fire" type="real" category="carma_model"
+       group="carma_model_nl" valid_values="" >
+Global mass of nitric oxide emission from fires for the event.
+Default: 0. (kg)
+</entry>
+
+<entry id="carma_emis_no_impact" type="real" category="carma_model"
+       group="carma_model_nl" valid_values="" >
+Global mass of nitric oxide emission from the vaporized from the impact site,
+vaporized sea water, and vaporized impactor for the event.
+Default: 0. (kg)
+</entry>
+
+<entry id="carma_emis_heat_fire_levs" type="integer" category="carma_model"
+       group="carma_model_nl" valid_values="" >
+Number of surface levels over which heating from fires will be emitted.
+Default: 1
+</entry>
+
+<entry id="carma_emis_heat_fire" type="real" category="carma_model"
+       group="carma_model_nl" valid_values="" >
+Global heat from fires for the event. Assumed to be emitted evenly in the
+carma_emis_heat_fire_levs lowest model layers.
+Default: 0. (J)
 </entry>
 
 <entry id="carma_emis_startdate" type="integer" category="carma_model"
@@ -3594,10 +3860,62 @@ Maximum longitude of the area for emssions from the event.
 Default: 360. (degrees east)
 </entry>
 
+<entry id="carma_emis_dust_dtime" type="integer" category="carma_model"
+       group="carma_model_nl" valid_values="" >
+Length of time (s) over which the dust and gas emissions from the impact
+occur. This needs to be less than or equal to the difference between the
+start and stop times.
+Default: 0. (s)
+</entry>
+
+<entry id="carma_emis_z_ballistic" type="real" category="carma_model"
+       group="carma_model_nl" valid_values="" >
+Altitude where the vaporized material from a meteor impact is emitted. This
+is the center of a Gaussian distribution in the vertical.
+Default: 50. (km)
+</entry>
+
+<entry id="carma_emis_ctrlat" type="real" category="carma_model"
+       group="carma_model_nl" valid_values="" >
+Latitude of the impact.
+Default: 0. (degrees north)
+</entry>
+
+<entry id="carma_emis_ctrlon" type="real" category="carma_model"
+       group="carma_model_nl" valid_values="" >
+Longitude of the impact.
+Default: 0. (degrees east)
+</entry>
+
 <entry id="carma_fractal_soot" type="logical" category="carma_model"
        group="carma_model_nl" valid_values="" >
 Are the soot particles treated as fractals?
 Default: FALSE
+</entry>
+
+<entry id="carma_emis_dust_radius" type="real" category="carma_model"
+       group="carma_model_nl" valid_values="" >
+Distance from impact of the area with dust emissions from the event.
+Default: 20000. (km)
+</entry>
+
+<entry id="carma_emis_soot_radius" type="real" category="carma_model"
+       group="carma_model_nl" valid_values="" >
+Distance from impact of the area with soot emissions from the event.
+Default: 20000. (km)
+</entry>
+
+<entry id="carma_emis_splash_radius" type="real" category="carma_model"
+       group="carma_model_nl" valid_values="" >
+Distance from impact of the area with "splash" emissions from the event. This
+would be splashed sea water, large pulverized material, ...
+Default: 20000. (km)
+</entry>
+
+<entry id="carma_mdust_file" type="char*256" input_pathname="abs" category="carma_model"
+       group="carma_model_nl" valid_values="" >
+Specifies the name of the file containing dust refrative indicies as a function of wavelength.
+Default: index_Me01Fe09O.nc
 </entry>
 
 <!-- CARMA model - meteor smoke &amp; pmc -->
@@ -3869,7 +4187,8 @@ Default: set by build-namelist
 
 <entry id="cam_chempkg" type="char*32" category="build"
        group="phys_ctl_nl" valid_values="trop_mam3,trop_mam4,trop_mam7,trop_mozart,trop_strat_mam4_vbs,trop_strat_mam4_vbsext,
-                                         waccm_ma,waccm_mad_mam4,waccm_ma_mam4,waccm_ma_sulfur,waccm_sc,waccm_sc_mam4,waccm_tsmlt_mam4,
+                                         waccm_ma,waccm_ma_impl,waccm_mad_mam4,waccm_ma_mam4,waccm_ma_sulfur, waccm_ma_sulfur_impl,
+                                         waccm_sc,waccm_sc_mam4,waccm_tsmlt_mam4,waccm_tsmlt_mam4_impl,
                                          terminator,none" >
 Name of the CAM chemistry package.  N.B. this variable may not be set by
 the user.  It is set by build-namelist via information in the configure
@@ -4709,6 +5028,15 @@ Default: NEU except for SPCAM runs
 List of gas-phase species that undergo wet deposition via the wet deposition scheme.
 Default: NONE
 </entry>
+
+<entry id="gas_wetdep_do_aq_nox" type="logical" category="cam_chem"
+       group="wetdep_inparm" valid_values="" >
+Should the NEU wet deposition code include the R1 and R2 aqueous phase reactions
+for NO and NO2? These are suitable for high NOx environments, but are not important
+for present day climate.
+Default: FALSE
+</entry>
+
 
 <entry id="modal_accum_coarse_exch" type="logical" category="cam_chem"
        group="aerosol_nl" valid_values="" >
@@ -6148,21 +6476,71 @@ Default: none
        group="photo_radxfr_opts" valid_values=".true.,.false." >
 Include aerosols optical depth in the photolysis calculation. Requires using
 TUV for photolysis.
-Default: .true.
+Default: .false.
 </entry>
 
 <entry id="radxfr_do_tuv_photo" type="logical" category="cam_chem"
        group="photo_radxfr_opts" valid_values=".true.,.false." >
 Use in-line TUV rather than lookup tables for photolysis.
-Default: .true.
+Default: .false.
 </entry>
 
+<entry id="radxfr_do_tuv_cloud" type="logical" category="cam_chem"
+       group="photo_radxfr_opts" valid_values=".true.,.false." >
+Use in-line TUV for clouds rather than scaling afterwards in mo_photo. This makes
+TUV output fields (actinic flux, photorates, spectral integrals) all-sky rather than
+clear sky values.
+Default: .false.
+</entry>
+
+<entry id="radxfr_do_sfc_export" type="logical" category="cam_chem"
+       group="photo_radxfr_opts" valid_values=".true.,.false." >
+Export surface fields from TUV to the surface models. These fields include
+the PAR and phytoplankton inhibition weighting functions.
+Default: .false.
+</entry>
 
 <entry id="xs_coef_file" type="char*256" input_pathname="abs" category="cam_chem"
        group="chem_inparm" valid_values="" >
 Full pathname of dataset for  Chebyshev polynomial Coeff data used for photolysis
 cross sections.
 Default: set by build-namelist.
+</entry>
+
+<entry id="radxfr_do_actinic_so2" type="logical" category="cam_chem"
+       group="photo_radxfr_opts" valid_values=".true.,.false." >
+Include SO2 in the actinic flux calculation if SO2 is in the chemical mechanism.
+Default: .false.
+</entry>
+
+<entry id="radxfr_do_actinic_co2" type="logical" category="cam_chem"
+       group="photo_radxfr_opts" valid_values=".true.,.false." >
+Include CO2 in the actinic flux calculation if CO2 is in the chemical mechanism.
+Default: .false.
+</entry>
+
+<entry id="radxfr_do_actinic_h2o" type="logical" category="cam_chem"
+       group="photo_radxfr_opts" valid_values=".true.,.false." >
+Include H2O in the actinic flux calculation if H2O is in the chemical mechanism.
+Default: .false.
+</entry>
+
+<entry id="radxfr_do_actinic_hbr" type="logical" category="cam_chem"
+       group="photo_radxfr_opts" valid_values=".true.,.false." >
+Include HBR in the actinic flux calculation if HBR is in the chemical mechanism.
+Default: .false.
+</entry>
+
+<entry id="radxfr_do_actinic_hcl" type="logical" category="cam_chem"
+       group="photo_radxfr_opts" valid_values=".true.,.false." >
+Include HCL in the actinic flux calculation if HCL is in the chemical mechanism.
+Default: .false.
+</entry>
+
+<entry id="radxfr_do_actinic_no" type="logical" category="cam_chem"
+       group="photo_radxfr_opts" valid_values=".true.,.false." >
+Include NO in the actinic flux calculation if NO is in the chemical mechanism.
+Default: .false.
 </entry>
 
 <entry id="xs_long_file" type="char*256" input_pathname="abs" category="cam_chem"
@@ -6196,6 +6574,13 @@ are:
 Default: set by build-namelist
 </entry>
 
+<entry id="drydep_do_aq_nox" type="logical" category="dry_deposition"
+       group="drydep_inparm" valid_values="" >
+Should the dry deposition code include the R1 and R2 aqueous phase reactions
+for NO and NO2? These are suitable for high NOx environments, but are not important
+for present day climate.
+Default: FALSE
+</entry>
 
 <entry id="rxn_rate_sums" type="char*256(200)" category="cam_chem"
        group="rxn_rate_diags_nl" valid_values="" >
@@ -6390,6 +6775,14 @@ If TRUE apply upper limit to CO2 concentrations passed to the Formichev non-LTE 
 incorrect cooling rates if model CO2 exceeds 720 ppmv.  If FALSE simulation will abort if CO2 levels
 exceed this value at altitudes above 1 mbar.  The 720 ppmv CO2 limiter in the Formichev non-LTE cooling
 scheme is applied to all vertical levels regardless of this setting.
+Default: FALSE
+</entry>
+
+<entry id="radheat_limit_dt" type="logical" category="waccm_phys"
+       group="radheat_nl" valid_values="" >
+Limit the magnitude of the temperature tendency allowed in one timestep to 1/2 of the
+total temperature. This may be helpful in large perturnbation experiments, but does
+not conserve energy.
 Default: FALSE
 </entry>
 

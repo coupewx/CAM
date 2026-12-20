@@ -1564,7 +1564,7 @@ contains
     use mo_constants,  only : r2d
     use chem_mods,     only : adv_mass
     use mo_chem_utls,  only : get_spc_ndx
-    use seq_drydep_mod,only : drydep_method, DD_XATM, DD_XLND
+    use seq_drydep_mod,only : drydep_method, DD_XATM, DD_XLND, drydep_do_aq_nox
     use phys_control,  only : phys_getopts
 
     implicit none
@@ -1759,6 +1759,9 @@ contains
     cohc_ndx     = get_spc_ndx( 'COhc' )
     come_ndx     = get_spc_ndx( 'COme' )
 
+    no_ndx       = get_spc_ndx( 'NO' )
+    no2_ndx      = get_spc_ndx( 'NO2' )
+
     tag_cnt=0
     cotag_ndx(:)=-1
     do i = 1,NTAGS
@@ -1784,6 +1787,12 @@ contains
     if( all( .not. has_dvel(:) ) ) then
        return
     end if
+
+    if (drydep_do_aq_nox .and. (.not. (has_dvel(no_ndx) .and. has_dvel(no2_ndx)))) then
+      write(iulog,*) 'dvel_initi: drydep_do_aq_nox requires NO (', has_dvel(no_ndx), ') and NO2 (', has_dvel(no2_ndx), ') in the drydep list'
+      call endrun
+    end if
+
 
     !---------------------------------------------------------------------------
     ! 	... allocate module variables
@@ -2378,8 +2387,8 @@ contains
 
     use seq_drydep_mod, only: z0, rgso, rgss, h2_a, h2_b, h2_c, ri, rclo, rcls, rlu, rac
     use seq_drydep_mod, only: seq_drydep_setHCoeff, foxd, drat
-    use physconst,      only: tmelt
-    use seq_drydep_mod, only: drydep_method,  DD_XLND
+    use physconst,      only: tmelt, pstd, mwdry
+    use seq_drydep_mod, only: drydep_method,  DD_XLND, drydep_do_aq_nox, mapping
 
     implicit none
 
@@ -2506,6 +2515,23 @@ contains
                                 0.006_r8, 0.000_r8, 0.000_r8, 0.000_r8, 0.002_r8, 0.002_r8 /)
     real(r8) :: k_pan (11) = (/ 0.000_r8, 0.010_r8, 0.005_r8, 0.004_r8, 0.003_r8, &
                                 0.005_r8, 0.000_r8, 0.000_r8, 0.000_r8, 0.075_r8, 0.002_r8 /)
+    !-------------------------------------------------------------------------------------
+    ! For Aqueous NOx
+    !-------------------------------------------------------------------------------------
+    real(r8), parameter            :: k1 = 1.e8_r8   ! From Lee and Schwartz (1981) (M-1 s-1)
+    real(r8), parameter            :: k2 = 7.52e7_r8 ! From Lee and Schwartz (1981), Kasting (1985) (M-1 s-1)
+    real(r8), parameter            :: tc1 = 1._r8    ! time constant for aqueous chemistry (s)
+    real(r8), dimension(ncol)      :: pno            ! Pno (atm)
+    real(r8), dimension(ncol)      :: pno2           ! Pno2 (atm)
+    real(r8), dimension(ncol)      :: r1             ! R1 Aqueous rate (M s-1)
+    real(r8), dimension(ncol)      :: r2             ! R2 Aqueous rate (M s-1)
+    real(r8), dimension(ncol)      :: heff_no        ! Original Henry's Law Value for NO (M atm-1)
+    real(r8), dimension(ncol)      :: heff_no2       ! Original Henry's Law Value for NO2 (M atm-1)
+    real(r8), parameter            :: TMIX = 258._r8 ! Threshold for NO & NO2 aqueous chemistry
+    real(r8), parameter            :: pstd_hpa = pstd / 100._r8
+    real(r8), parameter            :: mwno = 30.01_r8    ! molecular weight of NO (g/mol)
+    real(r8), parameter            :: mwno2 = 46.0055_r8 ! molecular weight of NO2 (g/mol)
+    
 
     if (present( beglandtype)) then
       beglt = beglandtype 
@@ -2533,6 +2559,50 @@ contains
     ! define species-dependent parameters (temperature dependent)
     !-------------------------------------------------------------------------------------
     call seq_drydep_setHCoeff( ncol, sfc_temp, heff )
+    
+    ! CGB: Add aqueous chemistry for NO and NO2. This increases removal in
+    ! high NOx environments, particularly if HNO3 removal is suppressed.
+    !
+    ! This implements R1 and R2 from Lee and Schwartz (1981) following the
+    ! approach of Eqs. 3, 8, and 11 by adjusting the Henry's Law coefficient to
+    ! account for the extra dissolution of NO and NO2.
+    !
+    ! R1 : 2NO2(g) + H2O(l) -> 2H+ + NO3- + NO2-
+    ! R2 : NO(g) + NO2(g) + H2O(l) -> 2H+ + 2NO2-
+    !
+    ! Eq 3  : R1(aq) = k1 * Hno2*2 * pn2o^2
+    ! Eq 11 : R2(aq) = k2 * Hno * Hno2 * pno * pno2
+    !
+    ! Eq 8  : R1(g) = L * R * T * k1 * Hno2^2 * pno2^2
+    !
+    ! NOTE: This is similar to what is in mo_neu_wetdep.F90; however, here the lifetime
+    ! of the ocean is infinite compared to the 0.7 hr for a cloud drop.
+    if (drydep_do_aq_nox) then
+      
+      heff_no(:) = heff(:,map_dvel(no_ndx))
+      heff_no2(:) = heff(:,map_dvel(no2_ndx))
+
+      do i = 1, ncol
+       
+        ! Get partial pressures in atm.
+        pno(i) = mmr(i,plev,no_ndx)*(mwdry/mwno)*(pressure_sfc(i)/pstd_hpa)
+        pno2(i) = mmr(i,plev,no2_ndx)*(mwdry/mwno2)*(pressure_sfc(i)/pstd_hpa)
+  
+        ! Calculate aqueous reaction rates
+        r1(i) = k1 * (heff(i,map_dvel(no2_ndx))**2) * (pno2(i)**2) * tc1
+        r2(i) = k2 * heff(i,map_dvel(no_ndx)) * pno(i) * heff(i,map_dvel(no2_ndx)) * pno2(i) * tc1
+    
+        ! Only include the aqueous chemistry where the cloud water may have
+        ! some liquid component.
+        if (sfc_temp(i) .gt. TMIX) then
+        
+          ! Recalculate the effective Henry's Law coefficient including
+          ! the aqueous reactions.
+          heff(i,map_dvel(no_ndx)) = heff(i,map_dvel(no_ndx)) + (r2(i) / pno(i))
+          heff(i,map_dvel(no2_ndx)) = heff(i,map_dvel(no2_ndx)) + ((2._r8 * r1(i) + r2(i)) / pno2(i))
+        end if  
+      end do
+    end if
 
     do lt = 1,n_land_type
        dep_ra (:,lt,lchnk)   = 0._r8

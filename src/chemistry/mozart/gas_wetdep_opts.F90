@@ -16,6 +16,7 @@ module gas_wetdep_opts
   character(len=16), protected :: gas_wetdep_list(pcnst) = ' '
   character(len=3), protected :: gas_wetdep_method = 'MOZ'
   integer,          protected :: gas_wetdep_cnt = 0
+  logical,          protected :: gas_wetdep_do_aq_nox = .false.
 
 contains
 
@@ -28,7 +29,7 @@ contains
     use namelist_utils,  only: find_group_name
     use units,           only: getunit, freeunit
 #ifdef SPMD
-    use mpishorthand,    only: mpichar, mpicom
+    use mpishorthand,    only: mpichar, mpicom, mpilog
 #endif
 
     implicit none
@@ -39,6 +40,7 @@ contains
 
     namelist /wetdep_inparm/ gas_wetdep_list
     namelist /wetdep_inparm/ gas_wetdep_method
+    namelist /wetdep_inparm/ gas_wetdep_do_aq_nox
 
     if (masterproc) then
        unitn = getunit()
@@ -57,6 +59,7 @@ contains
 #ifdef SPMD
     call mpibcast (gas_wetdep_list, len(gas_wetdep_list(1))*pcnst, mpichar, 0, mpicom)
     call mpibcast (gas_wetdep_method, len(gas_wetdep_method), mpichar, 0, mpicom)
+    call mpibcast (gas_wetdep_do_aq_nox, 1, mpilog, 0, mpicom)
 #endif
 
     gas_wetdep_cnt = 0

@@ -4,7 +4,7 @@
 !
 ! !INTERFACE: 
   subroutine p_d_adjust(grid, tracer, pelnxy, pkxy, pkzxy, zvir, &
-                        cap3v, delpxy, ptxy, pexy, psxy, ptop)
+                        cap3v, delpxy, ptxy, dptdtxy, pexy, psxy, ptop)
 
 ! !USES:
     use shr_kind_mod, only: r8 => shr_kind_r8
@@ -35,6 +35,8 @@
                                       grid%jfirstxy:grid%jlastxy,grid%km) ! pressure difference
     real(r8), intent(inout) :: ptxy (grid%ifirstxy:grid%ilastxy,                      &
                                      grid%jfirstxy:grid%jlastxy, grid%km) ! Virtual pot temp
+    real(r8), intent(inout) :: dptdtxy (grid%ifirstxy:grid%ilastxy,                      &
+                                     grid%jfirstxy:grid%jlastxy, grid%km) ! Virtual pot temp tendency
     real(r8), intent(inout) :: pexy(grid%ifirstxy:grid%ilastxy,                       &
                                     grid%km+1,grid%jfirstxy:grid%jlastxy)
 
@@ -66,10 +68,10 @@
     real(r8), parameter ::  D0_0                    =  0.0_r8
     real(r8), parameter ::  D1_0                    =  1.0_r8
 
-    real(r8) :: pole(grid%ifirstxy:grid%ilastxy,grid%km,grid%ntotq+2)
+    real(r8) :: pole(grid%ifirstxy:grid%ilastxy,grid%km,grid%ntotq+3)
                                                !  Array containing local pole values
-    real(r8) :: pole_sum(grid%km,grid%ntotq+2) !  Array containing average of all pole values
-    real(r8) :: rel_diff(2,grid%km,grid%ntotq+2)
+    real(r8) :: pole_sum(grid%km,grid%ntotq+3) !  Array containing average of all pole values
+    real(r8) :: rel_diff(2,grid%km,grid%ntotq+3)
 
     real(r8) :: &
         cap3vi(grid%ifirstxy:grid%ilastxy,grid%jfirstxy:grid%jlastxy,grid%km+1)
@@ -114,16 +116,17 @@
           do i = ifirstxy, ilastxy
              pole(i,k,1) = delpxy(i,1,k)
              pole(i,k,2) =   ptxy(i,1,k)
+             pole(i,k,3) = dptdtxy(i,1,k)
           enddo
           do m = 1, ntotq
              do i = ifirstxy, ilastxy
-                pole(i,k,m+2) = tracer(i,1,k,m)
+                pole(i,k,m+3) = tracer(i,1,k,m)
              enddo
           enddo
        enddo
 
        call t_startf("pdadj_reprosum")
-       call shr_reprosum_calc(pole, pole_sum, lim, lim, km*(ntotq+2), gbl_count=im, &
+       call shr_reprosum_calc(pole, pole_sum, lim, lim, km*(ntotq+3), gbl_count=im, &
                       commid=grid%commxy_x, rel_diff=rel_diff) ! South pole
        call t_stopf("pdadj_reprosum")
 
@@ -131,12 +134,12 @@
        ! using old method
        write_warning = .false.
        if (grid%myidxy_x == 0) write_warning = .true.
-       if ( shr_reprosum_tolExceeded('p_d_adjust/South Pole', km*(ntotq+2), &
+       if ( shr_reprosum_tolExceeded('p_d_adjust/South Pole', km*(ntotq+3), &
                                    write_warning, iulog, rel_diff) ) then
           if ( shr_reprosum_recompute ) then
              call t_startf("pdadj_sumfix")
              allocate( pole_tmp(im) )
-             do m = 1, ntotq+2
+             do m = 1, ntotq+3
                 do k = 1, km
                    if (rel_diff(1,k,m) > shr_reprosum_reldiffmax) then
                       pole_tmp(:) = D0_0
@@ -162,16 +165,17 @@
        !$omp parallel do private(i,k,m)
        do k = 1, km
           ! normalize first
-          do m = 1, ntotq+2
+          do m = 1, ntotq+3
              pole_sum(k,m) = pole_sum(k,m)/im
           enddo
           do i = ifirstxy,ilastxy
              delpxy(i,1,k) = pole_sum(k,1)
              ptxy(i,1,k)   = pole_sum(k,2)
+             dptdtxy(i,1,k) = pole_sum(k,3)
           enddo
           do m = 1, ntotq
              do i = ifirstxy,ilastxy
-                tracer(i,1,k,m) = pole_sum(k,m+2)
+                tracer(i,1,k,m) = pole_sum(k,m+3)
              enddo
           enddo
        enddo
@@ -185,16 +189,17 @@
           do i = ifirstxy, ilastxy
              pole(i,k,1) = delpxy(i,jm,k)
              pole(i,k,2) =   ptxy(i,jm,k)
+             pole(i,k,3) = dptdtxy(i,jm,k)
           enddo
           do m = 1, ntotq
              do i = ifirstxy, ilastxy
-                pole(i,k,m+2) = tracer(i,jm,k,m)
+                pole(i,k,m+3) = tracer(i,jm,k,m)
              enddo
           enddo
        enddo
 
        call t_startf("pdadj_reprosum")
-       call shr_reprosum_calc(pole, pole_sum, lim, lim, km*(ntotq+2), gbl_count=im, &
+       call shr_reprosum_calc(pole, pole_sum, lim, lim, km*(ntotq+3), gbl_count=im, &
                       commid=grid%commxy_x, rel_diff=rel_diff) ! North pole
        call t_stopf("pdadj_reprosum")
 
@@ -202,12 +207,12 @@
        ! using old method
        write_warning = .false.
        if (grid%myidxy_x == 0) write_warning = .true.
-       if ( shr_reprosum_tolExceeded('p_d_adjust/Nouth Pole', km*(ntotq+2), &
+       if ( shr_reprosum_tolExceeded('p_d_adjust/Nouth Pole', km*(ntotq+3), &
                                    write_warning, iulog, rel_diff) ) then
           if ( shr_reprosum_recompute ) then
              call t_startf("pdadj_sumfix")
              allocate( pole_tmp(im) )
-             do m = 1, ntotq+2
+             do m = 1, ntotq+3
                 do k = 1, km
                    if (rel_diff(1,k,m) > shr_reprosum_reldiffmax) then
                       pole_tmp(:) = D0_0
@@ -233,16 +238,17 @@
        !$omp parallel do private(i,k,m)
        do k = 1, km
           ! normalize first
-          do m = 1, ntotq+2
+          do m = 1, ntotq+3
              pole_sum(k,m) = pole_sum(k,m)/im
           enddo
           do i = ifirstxy,ilastxy
              delpxy(i,jm,k) = pole_sum(k,1)
              ptxy(i,jm,k)   = pole_sum(k,2)
+             dptdtxy(i,jm,k) = pole_sum(k,3)
           enddo
           do m = 1, ntotq
              do i = ifirstxy,ilastxy
-                tracer(i,jm,k,m) = pole_sum(k,m+2)
+                tracer(i,jm,k,m) = pole_sum(k,m+3)
              enddo
           enddo
        enddo
@@ -339,6 +345,9 @@
        do k = 1,km
           do i = ifirstxy,ilastxy
              ptxy(i,j,k) = ptxy(i,j,k)*                  &
+                (D1_0+zvir*tracer(i,j,k,1)) &
+                /pkzxy(i,j,k)
+             dptdtxy(i,j,k) = dptdtxy(i,j,k)*                  &
                 (D1_0+zvir*tracer(i,j,k,1)) &
                 /pkzxy(i,j,k)
           enddo

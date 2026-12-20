@@ -12,7 +12,7 @@ use cam_abortutils,  only: endrun
 use cam_logfile,     only: iulog
 use error_messages,  only: handle_errmsg
 
-use spmd_utils,      only: masterproc, masterprocid, mpicom, mpi_integer
+use spmd_utils,      only: masterproc, masterprocid, mpicom, mpi_integer, mpi_logical
 use namelist_utils,  only: find_group_name
 use units,           only: getunit, freeunit
 
@@ -29,7 +29,9 @@ public :: &
 
 ! Namelist variables
 integer :: dadadj_nlvdry = 3  ! number of layers from top of model to apply the adjustment
-integer :: dadadj_niter = 15  ! number of iterations for convergence
+integer :: dadadj_niter  = 15  ! number of iterations for convergence
+logical :: dadadj_mixall = .FALSE. ! mix all tracers or just water vapor?
+logical :: dadadj_mixuv  = .FALSE. ! mix all u and v?
 
 !===============================================================================
 contains
@@ -39,7 +41,7 @@ subroutine dadadj_readnl(filein)
 
    character(len=cs), intent(in) :: filein ! Input namelist filename
 
-   namelist /dadadj_nl/ dadadj_nlvdry, dadadj_niter
+   namelist /dadadj_nl/ dadadj_nlvdry, dadadj_niter, dadadj_mixall, dadadj_mixuv
 
    integer :: unitn, ierr
    character(len=*), parameter :: sub='dadadj_readnl'
@@ -64,15 +66,21 @@ subroutine dadadj_readnl(filein)
    ! Broadcast namelist variables
    call mpibcast(dadadj_nlvdry, 1, mpi_integer, masterprocid, mpicom)
    call mpibcast(dadadj_niter, 1, mpi_integer, masterprocid, mpicom)
+   call mpibcast(dadadj_mixall, 1, mpi_logical, masterprocid, mpicom)
+   call mpibcast(dadadj_mixuv, 1, mpi_logical, masterprocid, mpicom)
 #endif
 
-   call dadadj_initial(dadadj_nlvdry, dadadj_niter)
+   call dadadj_initial(dadadj_nlvdry, dadadj_niter, dadadj_mixall)
 
    if (masterproc .and. .not. use_simple_phys) then
       write(iulog,*)'Dry adiabatic adjustment applied to top N layers; N=', &
                     dadadj_nlvdry
       write(iulog,*)'Dry adiabatic adjustment number of iterations for convergence =', &
                     dadadj_niter
+      write(iulog,*)'Dry adiabatic adjustment mix all tracers =', &
+                    dadadj_mixall
+      write(iulog,*)'Dry adiabatic adjustment mix U and V =', &
+                    dadadj_mixuv
    end if
 
 end subroutine dadadj_readnl
@@ -97,26 +105,39 @@ subroutine dadadj_tend(dt, state, ptend)
    type(physics_state),       intent(in)  :: state      ! Physics state variables
    type(physics_ptend),       intent(out) :: ptend      ! parameterization tendencies
 
-   logical :: lq(pcnst)
+   logical :: lq(pcnst), lu, lv
    real(r8) :: dadpdf(pcols, pver)
-   integer :: ncol, lchnk, icol_err
+   integer :: ncol, lchnk, icol_err, ncnst
    character(len=128) :: errstring  ! Error string
 
     ncol  = state%ncol
     lchnk = state%lchnk
-    lq(:) = .FALSE.
-    lq(1) = .TRUE.
-    call physics_ptend_init(ptend, state%psetcols, 'dadadj', ls=.true., lq=lq)
+    if (dadadj_mixall) then
+      lq(:) = .TRUE.
+      ncnst = pcnst
+    else
+      lq(:) = .FALSE.
+      lq(1) = .TRUE.
+      ncnst = 1
+    end if
+    lu = .TRUE.
+    lv = .TRUE.
+
+    call physics_ptend_init(ptend, state%psetcols, 'dadadj', ls=.true., lq=lq, lu=lu, lv=lv)
 
     ! use the ptend components for temporary storate and copy state info for input to
     ! dadadj_calc which directly updates the temperature and moisture input arrays.
 
     ptend%s(:ncol,:pver)   = state%t(:ncol,:pver)
-    ptend%q(:ncol,:pver,1) = state%q(:ncol,:pver,1)
-
+    ptend%q(:ncol,:pver,:ncnst) = state%q(:ncol,:pver,:ncnst)
+    if (dadadj_mixuv) then
+      ptend%u(:ncol,:pver) = state%u(:ncol,:pver)
+      ptend%v(:ncol,:pver) = state%v(:ncol,:pver)
+    end if
+    
     call dadadj_calc( &
-       ncol, state%pmid, state%pint, state%pdel, cappav(:,:,lchnk), ptend%s, &
-       ptend%q(:,:,1), dadpdf, icol_err)
+       ncol, ncnst, state%pmid, state%pint, state%pdel, cappav(:,:,lchnk), ptend%s, &
+       ptend%q(:,:,:ncnst), ptend%u(:,:), ptend%v(:,:), dadpdf, icol_err)
        
     call outfld('DADADJ_PD',  dadpdf(:ncol,:),  ncol, lchnk)
 
@@ -129,7 +150,14 @@ subroutine dadadj_tend(dt, state, ptend)
     end if
 
     ptend%s(:ncol,:)   = (ptend%s(:ncol,:)   - state%t(:ncol,:)  )/dt * cpairv(:ncol,:,lchnk)
-    ptend%q(:ncol,:,1) = (ptend%q(:ncol,:,1) - state%q(:ncol,:,1))/dt
+    ptend%q(:ncol,:,:ncnst) = (ptend%q(:ncol,:,:ncnst) - state%q(:ncol,:,:ncnst))/dt
+    if (dadadj_mixuv) then
+      ptend%u(:ncol,:) = (ptend%u(:ncol,:) - state%u(:ncol,:))/dt
+      ptend%v(:ncol,:) = (ptend%v(:ncol,:) - state%v(:ncol,:))/dt
+    else
+      ptend%u(:ncol,:) = 0._r8
+      ptend%v(:ncol,:) = 0._r8
+    end if
 
 end subroutine dadadj_tend
 

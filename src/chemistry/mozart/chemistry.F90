@@ -174,6 +174,7 @@ end function chem_is
     use mo_photo,            only : photo_register
     use mo_aurora,           only : aurora_register
     use aero_model,          only : aero_model_register
+    use radxfr_cam,          only : radxfr_cam_register
 
     implicit none
 
@@ -330,6 +331,9 @@ end function chem_is
     
     ! add fields to pbuf needed by aerosol models
     call aero_model_register()
+
+    ! add fields to pbuf needed by radiative transfer (TUV)
+    call radxfr_cam_register()
 
   end subroutine chem_register
 
@@ -853,7 +857,6 @@ end function chem_is_active
                 call add_default( sflxnam(n), 1, ' ' )
              endif
           endif
-  
        endif
     end do
 

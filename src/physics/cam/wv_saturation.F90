@@ -688,7 +688,7 @@ elemental subroutine findsp (q, t, p, use_ice, tsp, qsp, status)
 !
 ! local variables
 !
-  integer, parameter :: iter = 8    ! max number of times to iterate the calculation
+  integer, parameter :: iter = 32   ! max number of times to iterate the calculation
   integer :: l                      ! iterator
 
   real(r8) es                   ! sat. vapor pressure

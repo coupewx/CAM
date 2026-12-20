@@ -27,6 +27,7 @@ module mo_gas_phase_chemdr
   integer :: het1_ndx
   integer :: ndx_cldfr, ndx_cmfdqr, ndx_nevapr, ndx_cldtop, ndx_prain
   integer :: ndx_h2so4
+  integer :: co2_ndx, hbr_ndx
 !
 ! CCMI
 !
@@ -134,6 +135,8 @@ contains
     synoz_ndx = get_extfrc_ndx( 'SYNOZ' )
     call cnst_get_ind( 'CLDICE', cldice_ndx )
     call cnst_get_ind( 'SNOWQM', snow_ndx, abort=.false. )
+    co2_ndx = get_spc_ndx('CO2')
+    hbr_ndx = get_spc_ndx('HBR')
 
 
     do m = 1,extcnt
@@ -319,7 +322,7 @@ contains
 
     use aero_model,        only : aero_model_strat_surfarea
     use cam_abortutils,    only : endrun
-    use radxfr_cam,        only : radxfr_cam_update
+    use radxfr_cam,        only : radxfr_cam_update, do_tuv_cloud, do_actinic_so2  ,do_actinic_co2, do_actinic_h2o, do_actinic_hbr, do_actinic_hcl
 
     implicit none
 
@@ -380,7 +383,6 @@ contains
     real(r8),       pointer    :: cldfr(:,:)
     real(r8),       pointer    :: cldtop(:)
 
-    ! CGB - Currently do not use cloud processing in TUV.
     real(r8)                   :: tmp_cldw(pcols,pver)               ! cloud water (kg/kg)
     real(r8)                   :: tmp_cldfr(pcols,pver)               ! cloudfraction
 
@@ -400,6 +402,7 @@ contains
     real(r8)     ::  het_rates(ncol,pver,max(1,gas_pcnst)) ! washout rate (1/s)
     real(r8), dimension(ncol,pver) :: &
          h2ovmr, &                                         ! water vapor volume mixing ratio
+         o2vmr, &                                          ! oxygen volume mixing ratio
          mbar, &                                           ! mean wet atmospheric mass ( amu )
          zmid, &                                           ! midpoint geopotential in km
          zmidr, &                                          ! midpoint geopotential in km realitive to surf
@@ -463,6 +466,10 @@ contains
     real(r8) :: del_h2so4_gasprod(ncol,pver)
     real(r8) :: vmr0(ncol,pver,gas_pcnst)
     real(r8) :: so24rad(ncol,pver)                            ! so2 for radxfr (vmr)
+    real(r8) :: co24rad(ncol,pver)                            ! co2 for radxfr (vmr)
+    real(r8) :: h2o4rad(ncol,pver)                            ! h2o for radxfr (vmr)
+    real(r8) :: hbr4rad(ncol,pver)                            ! hbr for radxfr (vmr)
+    real(r8) :: hcl4rad(ncol,pver)                            ! hcl for radxfr (vmr)
 
 !
 ! CCMI
@@ -626,6 +633,10 @@ contains
 
     endif
 
+    if (o2_ndx>0) then
+       o2vmr(:ncol,:) = vmr(:ncol,:,o2_ndx)
+    end if
+    
     !-----------------------------------------------------------------------      
     !        ... force ion/electron balance
     !-----------------------------------------------------------------------      
@@ -781,7 +792,7 @@ contains
     
     cwat(:ncol,:pver) = cldw(:ncol,:pver)
 
-    call usrrxt( reaction_rates, tfld, ion_temp_fld, ele_temp_fld, invariants, h2ovmr, &
+    call usrrxt( reaction_rates, tfld, ion_temp_fld, ele_temp_fld, invariants, h2ovmr, o2vmr, &
                  pmid, invariants(:,:,indexm), sulfate, mmr, relhum, strato_sad, &
                  troplevchem, dlats, ncol, sad_trop, reff, cwat, mbar, pbuf )
 
@@ -856,18 +867,70 @@ contains
 
           ! If the mechanism doesn't contain sulfur, then just zero out the
           ! SO2 column.
-          if (so2_ndx>0) then
-             so24rad(:,:) = vmr(:,:,so2_ndx)
+          if (do_actinic_so2) then  
+            if (so2_ndx>0) then
+               so24rad(:,:) = vmr(:,:,so2_ndx)
+            else
+              call endrun('gas_phase_chemdr: must include SO2 for radxfr_do_so2')
+            end if
           else
              so24rad(:,:) = 0._r8
           end if
 
-          ! CGB - Clouds are done outside of TUV, so zero out these cloud fields so
-          ! TUV doesn't also calculate a cloud effect. This might change in the future.
-          tmp_cldfr = 0._r8
-          tmp_cldw  = 0._r8
+          ! Also check for CO2, H2O, HBR, and HCL
+          if (do_actinic_co2) then
+            if (co2_ndx>0) then
+              co24rad(:,:) = vmr(:,:,co2_ndx)
+            else
+              call endrun('gas_phase_chemdr: must include CO2 for radxfr_do_co2')
+            end if
+          else
+             co24rad(:,:) = 0._r8
+          end if
+
+          if (do_actinic_h2o) then
+            if (h2o_ndx>0) then
+              h2o4rad(:,:) = vmr(:,:,h2o_ndx)
+            else
+              call endrun('gas_phase_chemdr: must include H2O for radxfr_do_h2o')
+            end if
+          else
+             h2o4rad(:,:) = 0._r8
+          end if
+
+          if (do_actinic_hbr) then
+            if (hbr_ndx>0) then
+              hbr4rad(:,:) = vmr(:,:,hbr_ndx)
+            else
+              call endrun('gas_phase_chemdr: must include HBR for radxfr_do_hbr')
+            end if
+          else
+             hbr4rad(:,:) = 0._r8
+          end if
+
+          if (do_actinic_hcl) then
+            if (hcl_ndx>0) then
+              hcl4rad(:,:) = vmr(:,:,hcl_ndx)
+            else
+              call endrun('gas_phase_chemdr: must include HCL for radxfr_do_hcl')
+            end if
+          else
+             hcl4rad(:,:) = 0._r8
+          end if
+
+          ! If clouds are going to be done in mo_photo, then have TUV do a clear sky
+          ! calculation so it isn't done twice.
+          if (do_tuv_cloud) then
+            tmp_cldfr = cldfr
+            tmp_cldw  = cldw
+          else
+            tmp_cldfr = 0._r8
+            tmp_cldw  = 0._r8
+          end if
+          
           call radxfr_cam_update( ncol, lchnk, esfact, sza, asdir, pmid, zmid, tfld, &
                vmr(:,:,o2_ndx), vmr(:,:,o3_ndx), so24rad(:,:), vmr(:,:,no2_ndx), vmr(:,:,no_ndx), &
+               co24rad(:,:), h2o4rad(:,:), hbr4rad(:,:), hcl4rad(:,:),  &
                tmp_cldfr, tmp_cldw, pbuf )
        else
           call endrun('gas_phase_chemdr: must include O2, O3, NO2, and NO')

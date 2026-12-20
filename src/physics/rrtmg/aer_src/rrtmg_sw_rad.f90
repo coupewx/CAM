@@ -514,16 +514,20 @@ subroutine rrtmg_sw &
       nidflx(i) = znifd(ncol,i)
 
       do iplon = 1, ncol
+      
+         ! CGB - In cases with lots of aerosols and low light, these subtractions can return
+         ! small negative values (round-off error?), which is not physical. Limit these to
+         ! positive values.
          !  Direct/diffuse fluxes
          dirdflux(i) = zbbfddir(iplon,i)
-         difdflux(i) = swdflx(iplon,i) - dirdflux(i)
+         difdflux(i) = max(0._r8, swdflx(iplon,i) - dirdflux(i))
          !  UV/visible direct/diffuse fluxes
-         difdnuv(iplon,i) = zuvfd(iplon,i) - dirdnuv(iplon,i)
+         difdnuv(iplon,i) = max(0._r8, zuvfd(iplon,i) - dirdnuv(iplon,i))
          !  Near-IR direct/diffuse fluxes
-         difdnir(iplon,i) = znifd(iplon,i) - dirdnir(iplon,i)
+         difdnir(iplon,i) = max(0._r8, znifd(iplon,i) - dirdnir(iplon,i))
          !  Added for net near-IR diagnostic
-         ninflx(iplon,i) = znifd(iplon,i) - znifu(iplon,i)
-         ninflxc(iplon,i) = znicd(iplon,i) - znicu(iplon,i)
+         ninflx(iplon,i) = max(0._r8, znifd(iplon,i) - znifu(iplon,i))
+         ninflxc(iplon,i) = max(0._r8, znicd(iplon,i) - znicu(iplon,i))
       end do
    end do
 

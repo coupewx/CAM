@@ -127,7 +127,7 @@
       use physics_buffer,    only : physics_buffer_desc
       use phys_control,      only : waccmx_is
       use orbit,             only : zenith
-      use radxfr_cam,        only : radxfr_cam_update, actinic_fluxes
+      use radxfr_cam,        only : radxfr_cam_update, actinic_fluxes, do_tuv_photo
       use cam_abortutils,    only : endrun
 
 !-----------------------------------------------------------------------
@@ -404,12 +404,22 @@ column_loop : &
             mw(:)       = mbar(i,:)
             cparg(:)    = cpair(i,:)
             do_diag     = .false.
-            call jshort( pver, sza, o2_line, o3_line, o2cc, &
-                         o3cc, tline, zarg, mw, qrs_col, &
-                         cparg, lchnk, i, co2cc, scco2, do_diag, actinic_fluxes(:,:,i,lchnk) )
-            call jlong( pver, sza, eff_alb, parg, tline, &
-                        mw, o2_line, o3_line, colo3, qrl_col, &
-                        cparg, kbot_hrates, actinic_fluxes(:,:,i,lchnk) )
+            
+            if(do_tuv_photo) then
+              call jshort( pver, sza, o2_line, o3_line, o2cc, &
+                           o3cc, tline, zarg, mw, qrs_col, &
+                           cparg, lchnk, i, co2cc, scco2, do_diag, actinic_fluxes(:,:,i,lchnk) )
+              call jlong( pver, sza, eff_alb, parg, tline, &
+                          mw, o2_line, o3_line, colo3, qrl_col, &
+                          cparg, kbot_hrates, actinic_fluxes(:,:,i,lchnk) )
+            else
+              call jshort( pver, sza, o2_line, o3_line, o2cc, &
+                           o3cc, tline, zarg, mw, qrs_col, &
+                           cparg, lchnk, i, co2cc, scco2, do_diag)
+              call jlong( pver, sza, eff_alb, parg, tline, &
+                          mw, o2_line, o3_line, colo3, qrl_col, &
+                          cparg, kbot_hrates)
+            end if
             do m = 1,4
                qrs(i,pver:1:-1,m) = qrs_col(:,m) * esfact
             end do

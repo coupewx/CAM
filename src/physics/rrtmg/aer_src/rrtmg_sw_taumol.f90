@@ -301,7 +301,10 @@
                  (selfref(inds+1,ig) - selfref(inds,ig))) + &
                  forfac(lay) * (forref(indf,ig) + &
                  forfrac(lay) * &
-                 (forref(indf+1,ig) - forref(indf,ig)))) 
+                 (forref(indf+1,ig) - forref(indf,ig))))
+!CGB - In K-Pg case, taug became a small negative number. Restrict
+!to non-negative numbers.
+             taug(lay,ig) = max(0._r8, taug(lay,ig))
 !            ssa(lay,ig) = tauray/taug(lay,ig)
             taur(lay,ig) = tauray
          enddo
@@ -324,6 +327,9 @@
                  fac01(lay) * absb(ind1  ,ig) + &
                  fac11(lay) * absb(ind1+1,ig)) 
 !            ssa(lay,ig) = tauray/taug(lay,ig)
+!CGB - In K-Pg case, taug became a small negative number. Restrict
+!to non-negative numbers.
+             taug(lay,ig) = max(0._r8, taug(lay,ig))
             if (lay .eq. laysolfr) sfluxzen(ig) = sfluxref(ig) 
             taur(lay,ig) = tauray  
          enddo
@@ -398,6 +404,9 @@
                  forfrac(lay) * &
                  (forref(indf+1,ig) - forref(indf,ig)))) 
 !             ssa(lay,ngs16+ig) = tauray/taug(lay,ngs16+ig)
+!CGB - In K-Pg case, taug became a small negative number. Restrict
+!to non-negative numbers.
+             taug(lay,ngs16+ig) = max(0._r8, taug(lay,ngs16+ig))
             taur(lay,ngs16+ig) = tauray
          enddo
       enddo
@@ -441,6 +450,9 @@
                  forfac(lay) * (forref(indf,ig) + &
                  forfrac(lay) * &
                  (forref(indf+1,ig) - forref(indf,ig))) 
+!CGB - In K-Pg case, taug became a small negative number. Restrict
+!to non-negative numbers.
+             taug(lay,ngs16+ig) = max(0._r8, taug(lay,ngs16+ig))
 !            ssa(lay,ngs16+ig) = tauray/taug(lay,ngs16+ig)
             if (lay .eq. laysolfr) sfluxzen(ngs16+ig) = sfluxref(ig,js) &
                + fs * (sfluxref(ig,js+1) - sfluxref(ig,js))
@@ -521,6 +533,9 @@
                  forfrac(lay) * &
                  (forref(indf+1,ig) - forref(indf,ig)))) 
 !            ssa(lay,ngs17+ig) = tauray/taug(lay,ngs17+ig)
+!CGB - In K-Pg case, taug became a small negative number. Restrict
+!to non-negative numbers.
+             taug(lay,ngs17+ig) = max(0._r8, taug(lay,ngs17+ig))
             if (lay .eq. laysolfr) sfluxzen(ngs17+ig) = sfluxref(ig,js) &
                + fs * (sfluxref(ig,js+1) - sfluxref(ig,js))
             taur(lay,ngs17+ig) = tauray
@@ -540,6 +555,9 @@
                  fac01(lay) * absb(ind1,ig) + &	  
                  fac11(lay) * absb(ind1+1,ig)) 
 !           ssa(lay,ngs17+ig) = tauray/taug(lay,ngs17+ig)
+!CGB - In K-Pg case, taug became a small negative number. Restrict
+!to non-negative numbers.
+             taug(lay,ngs17+ig) = max(0._r8, taug(lay,ngs17+ig))
            taur(lay,ngs17+ig) = tauray
          enddo
        enddo
@@ -796,6 +814,9 @@
                  forfac(lay) * (forref(indf,ig) + &
                  forfrac(lay) * &
                  (forref(indf+1,ig) - forref(indf,ig))))
+!CGB - In K-Pg case, taug became a small negative number. Restrict
+!to non-negative numbers.
+             taug(lay,ngs20+ig) = max(0._r8, taug(lay,ngs20+ig))
 !            ssa(lay,ngs20+ig) = tauray/taug(lay,ngs20+ig)
             if (lay .eq. laysolfr) sfluxzen(ngs20+ig) = sfluxref(ig,js) &
                + fs * (sfluxref(ig,js+1) - sfluxref(ig,js))
@@ -838,6 +859,9 @@
                  forfac(lay) * (forref(indf,ig) + &
                  forfrac(lay) * &
                  (forref(indf+1,ig) - forref(indf,ig)))
+!CGB - In K-Pg case, taug became a small negative number. Restrict
+!to non-negative numbers. Could try to limit ind0, ind1 instead.
+             taug(lay,ngs20+ig) = max(0._r8, taug(lay,ngs20+ig))
 !            ssa(lay,ngs20+ig) = tauray/taug(lay,ngs20+ig)
             taur(lay,ngs20+ig) = tauray
          enddo
