@@ -2,6 +2,6 @@
 	path = src/chemistry/photolysis
 	url = git@github.com:coupewx/photolysis.git
 
-[submodule "src/physics/carma"]
-	path = src/physics/carma
+[submodule "src/physics/carma/base"]
+	path = src/physics/carma/base
 	url = git@github.com:coupewx/carma3_49_rel_impact01.git
